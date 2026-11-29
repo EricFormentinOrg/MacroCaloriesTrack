@@ -30,8 +30,8 @@ function memoryRemote() {
 
 /** Dispositivo in memoria: stesso partizionamento dell'adattatore IndexedDB. */
 function memoryLocal() {
-  const stores = { profile: new Map(), foods: new Map(), weights: new Map(), entries: new Map() };
-  const which = (path) => ({ profile: stores.profile, foods: stores.foods, weights: stores.weights, entries: stores.entries })[kindOf(path)];
+  const stores = { profile: new Map(), foods: new Map(), weights: new Map(), entries: new Map(), recipes: new Map(), routines: new Map() };
+  const which = (path) => stores[kindOf(path)];
   return {
     stores,
     async paths() {
@@ -39,6 +39,8 @@ function memoryLocal() {
       if (stores.profile.size) out.push('/profile.enc');
       if (stores.foods.size) out.push('/foods.enc');
       if (stores.weights.size) out.push('/weights.enc');
+      if (stores.recipes.size) out.push('/recipes.enc');
+      if (stores.routines.size) out.push('/routines.enc');
       for (const e of stores.entries.values()) out.push(diaryPath(e.date));
       return [...new Set(out)];
     },
@@ -105,6 +107,27 @@ test('due dispositivi: invio, ricezione, modifiche e cancellazioni', async () =>
   sa = await syncOnce(a, remote, keyA, sa.state);
   assert.equal(a.stores.entries.get('e1').qty, 120);
   assert.equal(a.stores.foods.get('f1').deleted, true);
+});
+
+test('ricette e routine: file propri, cifrati, ignorati dalle versioni che non li conoscono', async () => {
+  assert.equal(kindOf('/recipes.enc'), 'recipes');
+  assert.equal(kindOf('/routines.enc'), 'routines');
+  assert.equal(kindOf('/ricette.enc'), undefined);
+  const { remote, a, b, keyA, keyB } = await setupTwoDevices();
+  const ref = { refId: 'f1', name: 'Pasta', unit: 'g', qty: 80, per100: { kcal: 350, fat: 2, carbs: 70, protein: 12 } };
+  a.stores.recipes.set('r1', { id: 'r1', name: 'Pasta segreta', ingredients: [ref], servings: 1, createdAt: 1, updatedAt: 1, instructions: 'Cuoci 10 minuti.' });
+  a.stores.routines.set('u1', { id: 'u1', name: 'Pranzo veloce', items: [{ kind: 'recipe', ...ref, refId: 'r1' }], createdAt: 1, updatedAt: 1 });
+  const sa = await syncOnce(a, remote, keyA, { files: {} });
+  assert.equal(sa.pushed, 2);
+  assert.ok(remote.files.has('/recipes.enc') && remote.files.has('/routines.enc'));
+  assert.doesNotMatch(new TextDecoder().decode(remote.files.get('/recipes.enc').data), /Pasta segreta|Cuoci/, 'cifrato');
+  const sb = await syncOnce(b, remote, keyB, { files: {} });
+  assert.equal(sb.pulled, 2);
+  assert.deepEqual(b.stores.recipes.get('r1'), a.stores.recipes.get('r1'));
+  assert.equal(b.stores.routines.get('u1').items[0].kind, 'recipe');
+  // Una ricetta non valida rende rifiutato il file intero, come per gli altri dati.
+  const bad = await encodeFile(keyA, '/recipes.enc', [{ id: 'r2', name: 'Vuota', ingredients: [], servings: 1, createdAt: 1, updatedAt: 1 }]);
+  await assert.rejects(decodeFile(keyA, '/recipes.enc', bad), /ingredienti non validi/);
 });
 
 test('modifiche offline sullo stesso mese: conflitto risolto senza perdite', async () => {

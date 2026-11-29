@@ -520,6 +520,125 @@ try {
   assert.equal(await p2.locator('.meal:has(h2:text("Spuntino")) .row').count(), 3);
   assert.match(await p2.textContent('.meal:has(h2:text("Spuntino")) .meal-kcal'), /^502\s*kcal$/);
 
+  // ---- Ricette: ingredienti propri e della banca dati, peso finale, porzioni, preparazione.
+  await p2.click('a[data-tab="alimenti"]');
+  await p2.waitForSelector('.foods .lib-nav');
+  await p2.click('.lib-nav a:has-text("Ricette")');
+  await p2.waitForSelector('.recipes .empty');
+  assert.equal(await p2.getAttribute('.lib-nav a:has-text("Ricette")', 'aria-current'), 'page');
+  await p2.click('a:has-text("Nuova ricetta")');
+  await p2.waitForSelector('.recipe-edit');
+  await p2.click('.recipe-edit button:has-text("Crea ricetta")');
+  assert.match(await p2.textContent('.recipe-edit .errors'), /Scrivi il nome.*Aggiungi almeno un ingrediente/);
+  await p2.fill('.recipe-edit input[type=text] >> nth=0', 'Pasta al pomodoro');
+  const addIngredient = async (q, rowText, qtyValue) => {
+    await p2.click('.recipe-edit button:has-text("Aggiungi ingrediente")');
+    await p2.waitForSelector('dialog.sheet[open] .pick .search');
+    await p2.fill('dialog .pick .search', q);
+    await p2.click(`dialog .pick .row:has-text("${rowText}")`);
+    await p2.waitForSelector('dialog.sheet[open] .qty-input');
+    assert.equal(await p2.locator('dialog.sheet[open] .seg').count(), 0, 'niente scelta del pasto per un ingrediente');
+    await p2.fill('dialog .qty-input', qtyValue);
+    await p2.click('dialog button:has-text("Aggiungi")');
+    await p2.waitForSelector('dialog.sheet', { state: 'detached' });
+  };
+  await addIngredient('spaghetti', 'Spaghetti integrali', '80');
+  await addIngredient('olio', "Olio d'oliva", '10');
+  assert.equal(await p2.locator('.recipe-edit .ref-row').count(), 2);
+  assert.equal(await p2.locator('.recipe-edit .ref-note').count(), 0, 'alimento appena copiato dalla banca dati: non risulta eliminato');
+  assert.match(await p2.textContent('.recipe-edit .ref-summary'), /Totale\s*370\s*kcal/);
+  await p2.fill('.recipe-edit .recipe-nums input >> nth=0', '250');
+  await p2.fill('.recipe-edit .recipe-nums input >> nth=1', '2');
+  await p2.fill('.recipe-edit .recipe-steps', 'Cuoci la pasta.\nCondisci con l’olio.');
+  // 370 kcal su 250 g = 148 per 100 g; porzione da 125 g = 185
+  const rsum = await p2.textContent('.recipe-edit .ref-summary');
+  assert.match(rsum, /Per 100 g\s*148\s*kcal/);
+  assert.match(rsum, /Per porzione\s*185\s*kcal.*125\s*g/);
+  await p2.screenshot({ path: `${SHOTS}/23-ricetta.png`, fullPage: true });
+  await p2.click('.recipe-edit button:has-text("Crea ricetta")');
+  await p2.waitForSelector('.recipes .row:has-text("Pasta al pomodoro")');
+  assert.match(await p2.textContent('.recipes .row:has-text("Pasta al pomodoro") .row-sub'), /2 porzioni da 125 g, 185 kcal l’una/);
+
+  // La ricetta si aggiunge al diario come un alimento, a porzioni.
+  await p2.goto(`${BASE}#/aggiungi/${today}/breakfast`);
+  await p2.waitForSelector('.add [data-src="recipes-all"] .row:has-text("Pasta al pomodoro")');
+  await p2.click('[data-src="recipes-all"] .row:has-text("Pasta al pomodoro")');
+  await p2.waitForSelector('dialog.sheet[open] .qty-input');
+  assert.equal(await p2.inputValue('dialog .qty-input'), '1', 'una porzione proposta');
+  assert.match(await p2.textContent('dialog .qty-unit option:checked'), /porzione \(125 g\)/);
+  await p2.click('dialog button:has-text("Aggiungi")');
+  await p2.waitForSelector('dialog.sheet', { state: 'detached' });
+  await p2.fill('.search', 'mela cruda');
+  await p2.click('[data-src="mine"] .row:has-text("Mela, cruda")');
+  await qty('150');
+  await p2.goto(BASE + '#/');
+  await p2.waitForSelector('.meal:has(h2:text("Colazione")) .row:has-text("Pasta al pomodoro")');
+  // 185 + mela 150 g × 52 = 78 → 263
+  assert.match(await p2.textContent('.meal:has(h2:text("Colazione")) .meal-kcal'), /^263\s*kcal$/);
+
+  // ---- Routine dal pasto del diario: icona di copia, "Salva come routine".
+  await p2.click('.meal:has(h2:text("Colazione")) .meal-copy');
+  await p2.click('dialog button.copy-routine');
+  await p2.waitForSelector('dialog.sheet[open] input[aria-label="Nome della routine"]');
+  assert.equal(await p2.inputValue('dialog input[aria-label="Nome della routine"]'), 'Colazione');
+  await p2.fill('dialog input[aria-label="Nome della routine"]', 'Colazione di sempre');
+  await p2.click('dialog button:has-text("Salva")');
+  await p2.waitForSelector('#toast:has-text("Routine “Colazione di sempre” salvata")');
+
+  // I valori seguono gli alimenti: spaghetti corretti a 340 kcal → ricetta e routine si aggiornano, il diario no.
+  await p2.click('a[data-tab="alimenti"]');
+  await p2.click('.foods .row:has-text("Spaghetti integrali")');
+  await p2.waitForSelector('.food-edit');
+  await p2.fill('.nrow input >> nth=0', '340');
+  await p2.click('.food-edit button:has-text("Salva")');
+  await p2.waitForSelector('.foods .lib-nav');
+  await p2.click('.lib-nav a:has-text("Routine")');
+  await p2.waitForSelector('.routines .row:has-text("Colazione di sempre")');
+  // 0,8 × 340 + 90 = 362 su 250 g = 145 per 100 g; 125 g = 181,25; + mela 78 = 259
+  assert.match(await p2.textContent('.routines .row:has-text("Colazione di sempre") .row-sub'), /2 alimenti, 259 kcal/);
+  await p2.click('.routines .row:has-text("Colazione di sempre")');
+  await p2.waitForSelector('.routine-edit .ref-row >> nth=1');
+  assert.match(await p2.textContent('.routine-edit .ref-row >> nth=0'), /Pasta al pomodoro · ricetta/);
+  assert.match(await p2.textContent('.routine-edit .ref-row >> nth=0'), /1 × porzione/);
+  await p2.screenshot({ path: `${SHOTS}/24-routine.png`, fullPage: true });
+  await p2.goto(BASE + '#/');
+  await p2.waitForSelector('.diary');
+  assert.match(await p2.textContent('.meal:has(h2:text("Colazione")) .meal-kcal'), /^263\s*kcal$/, 'voci già registrate invariate');
+
+  // Routine aggiunta a un pasto: foglio di conferma con quantità modificabili, una sola transazione, Annulla.
+  await p2.goto(`${BASE}#/aggiungi/${tomorrow}/breakfast`);
+  await p2.waitForSelector('.add [data-src="routines"] .row:has-text("Colazione di sempre")');
+  await p2.click('[data-src="routines"] .row:has-text("Colazione di sempre")');
+  await p2.waitForSelector('dialog.sheet[open] .routine-sheet .ref-row >> nth=1');
+  assert.match(await p2.textContent('dialog .routine-sheet .ref-summary'), /Totale\s*259\s*kcal/);
+  await p2.fill('dialog .ref-row:has-text("Mela") .ref-qty', '0');
+  assert.equal(await p2.isDisabled('dialog button:has-text("Aggiungi a Colazione")'), true, 'quantità non valida');
+  await p2.fill('dialog .ref-row:has-text("Mela") .ref-qty', '200');
+  // 181,25 + 200 × 0,52 = 285,25
+  assert.match(await p2.textContent('dialog .routine-sheet .ref-summary'), /Totale\s*285\s*kcal/);
+  await p2.screenshot({ path: `${SHOTS}/25-routine-conferma.png`, animations: 'disabled' });
+  await p2.click('dialog button:has-text("Aggiungi a Colazione")');
+  await p2.waitForSelector('dialog.sheet', { state: 'detached' });
+  await p2.waitForSelector('.diary');
+  assert.match(await p2.textContent('#toast'), /Aggiunte 2 voci a Colazione/);
+  assert.match(await p2.textContent('.meal:has(h2:text("Colazione")) .meal-kcal'), /^285\s*kcal$/);
+  assert.match(await p2.textContent('.meal:has(h2:text("Colazione")) .row:has-text("Pasta al pomodoro") .row-sub'), /1 × porzione \(125 g\)/);
+  assert.match(await p2.textContent('.meal:has(h2:text("Colazione")) .row:has-text("Mela") .row-sub'), /200 g/);
+  await p2.click('#toast .toast-action');
+  await p2.waitForFunction(() => !document.querySelector('.meal .row'), null, { timeout: 5000 }).catch(() => {});
+  assert.equal(await p2.locator('.meal:has(h2:text("Colazione")) .row').count(), 0, 'Annulla toglie tutte le voci della routine');
+
+  // Ricetta eliminata e ripristinata con Annulla.
+  await p2.goto(BASE + '#/ricette');
+  await p2.click('.recipes .row:has-text("Pasta al pomodoro")');
+  await p2.waitForSelector('.recipe-edit');
+  assert.equal(await p2.inputValue('.recipe-edit .recipe-steps'), 'Cuoci la pasta.\nCondisci con l’olio.');
+  await p2.click('.recipe-edit button:has-text("Elimina")');
+  await p2.click('dialog button:has-text("Elimina")');
+  await p2.waitForSelector('.recipes .empty');
+  await p2.click('#toast .toast-action');
+  await p2.waitForSelector('.recipes .row:has-text("Pasta al pomodoro")');
+
   // Fase 4: valori dal testo dell'etichetta (Testo live), con campi dubbi evidenziati.
   await p2.goto(BASE + '#/alimento/nuovo');
   await p2.waitForSelector('.food-edit');

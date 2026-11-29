@@ -2,7 +2,7 @@ import type { BackupData } from './backup.js';
 import * as db from './db.js';
 import { mergeById, pickNewer } from './merge.js';
 import { clean } from './model.js';
-import type { Entry, EntryServing, Estimate, Food, FoodSource, Meal, Nutrients, Profile, Serving, Unit, Weight } from './model.js';
+import type { Entry, EntryServing, Estimate, Food, FoodRef, FoodSource, Meal, Nutrients, Profile, Recipe, Routine, RoutineItem, Serving, Unit, Weight } from './model.js';
 
 const now = (): number => Date.now();
 const newId = (): string => crypto.randomUUID();
@@ -94,6 +94,100 @@ export async function setFavorite(id: string, favorite: boolean): Promise<Food |
 export async function deleteFood(id: string): Promise<void> {
   const f = await db.get('foods', id);
   if (f) await db.put('foods', { ...f, deleted: true, updatedAt: now() });
+}
+
+// ---- Ricette e routine
+
+const byName = <T extends { name: string }>(a: T, b: T): number => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' });
+
+export async function listRecipes(): Promise<Recipe[]> {
+  return (await db.getAll('recipes')).filter((r) => !r.deleted).sort(byName);
+}
+
+export async function getRecipe(id: string): Promise<Recipe | undefined> {
+  const r = await db.get('recipes', id);
+  return alive(r) ? r : undefined;
+}
+
+export interface RecipeInput {
+  id?: string;
+  name: string;
+  ingredients: FoodRef[];
+  finalWeight?: number;
+  servings: number;
+  instructions?: string;
+}
+
+export async function saveRecipe(input: RecipeInput): Promise<Recipe> {
+  const existing = input.id ? await db.get('recipes', input.id) : undefined;
+  const t = now();
+  const recipe: Recipe = clean({
+    id: existing?.id ?? newId(),
+    createdAt: existing?.createdAt ?? t,
+    updatedAt: t,
+    favorite: existing?.favorite,
+    name: input.name,
+    ingredients: input.ingredients.map((i) => clean({ ...i, per100: clean({ ...i.per100 }) })),
+    finalWeight: input.finalWeight,
+    servings: input.servings,
+    instructions: input.instructions,
+  });
+  await db.put('recipes', recipe);
+  return recipe;
+}
+
+export async function setRecipeFavorite(id: string, favorite: boolean): Promise<Recipe | undefined> {
+  const r = await db.get('recipes', id);
+  if (!alive(r)) return undefined;
+  const next = clean({ ...r, favorite: favorite ? true : undefined, updatedAt: now() });
+  await db.put('recipes', next);
+  return next;
+}
+
+export async function deleteRecipe(id: string): Promise<Recipe | undefined> {
+  const r = await db.get('recipes', id);
+  if (!r) return undefined;
+  await db.put('recipes', { ...r, deleted: true, updatedAt: now() });
+  return r;
+}
+
+/** Annulla un'eliminazione (tombstone tolto, nuova data di modifica). */
+export async function restoreRecipe(r: Recipe): Promise<void> {
+  await db.put('recipes', clean({ ...r, deleted: undefined, updatedAt: now() }));
+}
+
+export async function listRoutines(): Promise<Routine[]> {
+  return (await db.getAll('routines')).filter((r) => !r.deleted).sort(byName);
+}
+
+export async function getRoutine(id: string): Promise<Routine | undefined> {
+  const r = await db.get('routines', id);
+  return alive(r) ? r : undefined;
+}
+
+export async function saveRoutine(input: { id?: string; name: string; items: RoutineItem[] }): Promise<Routine> {
+  const existing = input.id ? await db.get('routines', input.id) : undefined;
+  const t = now();
+  const routine: Routine = clean({
+    id: existing?.id ?? newId(),
+    createdAt: existing?.createdAt ?? t,
+    updatedAt: t,
+    name: input.name,
+    items: input.items.map((i) => clean({ ...i, per100: clean({ ...i.per100 }) })),
+  });
+  await db.put('routines', routine);
+  return routine;
+}
+
+export async function deleteRoutine(id: string): Promise<Routine | undefined> {
+  const r = await db.get('routines', id);
+  if (!r) return undefined;
+  await db.put('routines', { ...r, deleted: true, updatedAt: now() });
+  return r;
+}
+
+export async function restoreRoutine(r: Routine): Promise<void> {
+  await db.put('routines', clean({ ...r, deleted: undefined, updatedAt: now() }));
 }
 
 // ---- Diario
@@ -237,30 +331,35 @@ export async function getWeight(date: string): Promise<Weight | undefined> {
 // ---- Backup
 
 export async function exportAll(): Promise<BackupData> {
-  const [foods, entries, weights, profile] = await Promise.all([
+  const [foods, entries, weights, profile, recipes, routines] = await Promise.all([
     db.getAll('foods'),
     db.getAll('entries'),
     db.getAll('weights'),
     db.get('kv', 'profile'),
+    db.getAll('recipes'),
+    db.getAll('routines'),
   ]);
-  return { profile: (profile as Profile | undefined) ?? null, foods, entries, weights };
+  return { profile: (profile as Profile | undefined) ?? null, foods, entries, weights, recipes, routines };
 }
 
 /** Restituisce il numero di record scritti. */
 export async function importData(data: BackupData, mode: 'merge' | 'replace'): Promise<number> {
   if (mode === 'replace') {
-    await db.replaceAll({ foods: data.foods, entries: data.entries, weights: data.weights, kv: data.profile ? [data.profile] : [] });
-    return data.foods.length + data.entries.length + data.weights.length + (data.profile ? 1 : 0);
+    await db.replaceAll({ foods: data.foods, entries: data.entries, weights: data.weights, recipes: data.recipes, routines: data.routines, kv: data.profile ? [data.profile] : [] });
+    return data.foods.length + data.entries.length + data.weights.length + data.recipes.length + data.routines.length + (data.profile ? 1 : 0);
   }
   const cur = await exportAll();
   const batch: db.Batch = {
     foods: mergeById(cur.foods, data.foods),
     entries: mergeById(cur.entries, data.entries),
     weights: mergeById(cur.weights, data.weights),
+    recipes: mergeById(cur.recipes, data.recipes),
+    routines: mergeById(cur.routines, data.routines),
   };
   if (data.profile && (!cur.profile || pickNewer(cur.profile, data.profile) === data.profile)) batch.kv = [data.profile];
   await db.putBatch(batch);
-  return (batch.foods?.length ?? 0) + (batch.entries?.length ?? 0) + (batch.weights?.length ?? 0) + (batch.kv?.length ?? 0);
+  return (batch.foods?.length ?? 0) + (batch.entries?.length ?? 0) + (batch.weights?.length ?? 0) + (batch.recipes?.length ?? 0)
+    + (batch.routines?.length ?? 0) + (batch.kv?.length ?? 0);
 }
 
 export async function wipeAll(): Promise<void> {

@@ -6,12 +6,44 @@ const food = { id: 'f1', updatedAt: 10, createdAt: 10, name: 'Yogurt greco 0%', 
   per100: { kcal: 54, fat: 0, carbs: 3, sugars: 3, protein: 10.3, salt: 0.1 }, servings: [{ label: 'vasetto', qty: 170 }] };
 const entry = { id: 'e1', updatedAt: 11, createdAt: 11, date: '2026-11-11', meal: 'breakfast', foodId: 'f1', name: 'Yogurt greco 0%',
   unit: 'g', qty: 170, per100: food.per100, serving: { label: 'vasetto', qty: 170, count: 1 } };
-const data = { profile: null, foods: [food], entries: [entry], weights: [{ id: '2026-11-11', date: '2026-11-11', kg: 82.4, updatedAt: 1 }] };
+const ref = { refId: 'f1', name: 'Yogurt greco 0%', brand: 'Fage', unit: 'g', qty: 170, per100: food.per100, serving: { label: 'vasetto', qty: 170, count: 1 } };
+const recipe = { id: 'r1', updatedAt: 12, createdAt: 12, name: 'Yogurt con miele', servings: 2, finalWeight: 180, instructions: 'Mescola.\nServi freddo.',
+  ingredients: [ref, { refId: 'f2', name: 'Miele', unit: 'g', qty: 10, per100: { kcal: 304, fat: 0, carbs: 82, protein: 0.3 } }] };
+const routine = { id: 'u1', updatedAt: 13, createdAt: 13, name: 'Colazione di sempre',
+  items: [{ kind: 'food', ...ref }, { kind: 'recipe', refId: 'r1', name: 'Yogurt con miele', unit: 'g', qty: 90, per100: { kcal: 72, fat: 0, carbs: 7.4, protein: 9.8 } }] };
+const data = { profile: null, foods: [food], entries: [entry], weights: [{ id: '2026-11-11', date: '2026-11-11', kg: 82.4, updatedAt: 1 }], recipes: [recipe], routines: [routine] };
 
 test('esporta e reimporta senza perdite', () => {
   const r = parseBackup(JSON.stringify(buildBackup(data)));
   assert.equal(r.ok, true);
   assert.deepEqual(r.data, data);
+});
+
+test('backup precedenti alle ricette: ricette e routine vuote', () => {
+  const { recipes: _r, routines: _u, ...old } = data;
+  const r = parseBackup(JSON.stringify(buildBackup(old)));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.recipes, []);
+  assert.deepEqual(r.data.routines, []);
+});
+
+test('ricette e routine: validazione rigorosa', () => {
+  const bad = (patch) => parseBackup(JSON.stringify(buildBackup({ ...data, ...patch })));
+  assert.match(bad({ recipes: [{ ...recipe, ingredients: [] }] }).error, /ricette\[0\]: ingredienti non validi/, 'senza ingredienti');
+  assert.match(bad({ recipes: [{ ...recipe, servings: 2.5 }] }).error, /servings/, 'porzioni intere');
+  assert.match(bad({ recipes: [{ ...recipe, servings: 0 }] }).error, /servings/);
+  assert.match(bad({ recipes: [{ ...recipe, finalWeight: 0 }] }).error, /finalWeight/);
+  assert.match(bad({ recipes: [{ ...recipe, instructions: 'x'.repeat(5001) }] }).error, /instructions/);
+  assert.match(bad({ recipes: [{ ...recipe, ingredients: [{ ...ref, qty: 0 }] }] }).error, /qty/);
+  assert.match(bad({ recipes: [{ ...recipe, ingredients: [{ ...ref, per100: { kcal: 10 } }] }] }).error, /fat/);
+  assert.match(bad({ routines: [{ ...routine, items: [{ ...ref }] }] }).error, /routine\[0\]: voce non valida/, 'tipo di voce mancante');
+  assert.match(bad({ routines: [{ ...routine, items: new Array(51).fill({ kind: 'food', ...ref }) }] }).error, /alimenti non validi/);
+  assert.equal(bad({ recipes: 'no' }).ok, false);
+  const extra = parseBackup(JSON.stringify(buildBackup({ ...data, recipes: [{ ...recipe, evil: 1, ingredients: [{ ...ref, evil: 2 }] }] })));
+  assert.equal('evil' in extra.data.recipes[0], false, 'campi sconosciuti scartati');
+  assert.equal('evil' in extra.data.recipes[0].ingredients[0], false);
+  const tomb = parseBackup(JSON.stringify(buildBackup({ ...data, recipes: [{ ...recipe, deleted: true }] })));
+  assert.equal(tomb.data.recipes[0].deleted, true, 'tombstone conservato');
 });
 
 test('scarta i campi sconosciuti', () => {
@@ -33,8 +65,10 @@ test('rifiuta file non validi senza importare nulla', () => {
 });
 
 test('conteggio esclude i record eliminati', () => {
-  const c = countAlive({ ...data, entries: [entry, { ...entry, id: 'e2', deleted: true }] });
+  const c = countAlive({ ...data, entries: [entry, { ...entry, id: 'e2', deleted: true }], recipes: [recipe, { ...recipe, id: 'r2', deleted: true }] });
   assert.equal(c.entries, 1);
+  assert.equal(c.recipes, 1);
+  assert.equal(c.routines, 1);
 });
 
 test('CSV: separatore, virgola decimale, escaping e formule neutralizzate', () => {

@@ -39,6 +39,8 @@ const plural = (n: number, one: string, many: string): string => `${fmtInt(n)} $
 function describe(data: BackupData): string {
   const c = countAlive(data);
   const parts = [plural(c.foods, 'alimento', 'alimenti'), plural(c.entries, 'voce di diario', 'voci di diario'), plural(c.weights, 'pesata', 'pesate')];
+  if (c.recipes) parts.push(plural(c.recipes, 'ricetta', 'ricette'));
+  if (c.routines) parts.push(plural(c.routines, 'routine', 'routine'));
   if (c.profile) parts.push('il profilo');
   return `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}`;
 }
@@ -152,7 +154,7 @@ export async function settingsView(): Promise<HTMLElement> {
     if (mode === 'replace') {
       const ok = await confirmSheet({
         title: 'Sostituire tutti i dati?',
-        message: 'Alimenti, diario, pesate e profilo di questo dispositivo vengono sostituiti dal contenuto del file.',
+        message: 'Alimenti, ricette, routine, diario, pesate e profilo di questo dispositivo vengono sostituiti dal contenuto del file.',
         confirm: 'Sostituisci',
         danger: true,
       });
@@ -172,7 +174,7 @@ export async function settingsView(): Promise<HTMLElement> {
   async function wipe(): Promise<void> {
     const ok = await confirmSheet({
       title: 'Cancellare tutti i dati?',
-      message: 'Alimenti, diario, pesate, profilo e cache di Open Food Facts vengono eliminati da questo dispositivo. Esporta prima un backup se ti servono.',
+      message: 'Alimenti, ricette, routine, diario, pesate, profilo e cache di Open Food Facts vengono eliminati da questo dispositivo. Esporta prima un backup se ti servono.',
       confirm: 'Cancella tutto',
       danger: true,
     });

@@ -1,7 +1,8 @@
 import { isISODate } from './dates.js';
 import { FOOD_SOURCES, MEALS, clean, isEstimate, isMeal, mealLabel } from './model.js';
-import type { Entry, EntryServing, Estimate, Food, FoodSource, Goal, NutrientKey, Nutrients, Profile, Serving, SyncRecord, Targets, Weight } from './model.js';
+import type { Entry, EntryServing, Estimate, Food, FoodRef, FoodSource, Goal, NutrientKey, Nutrients, Profile, Recipe, Routine, RoutineItem, Serving, SyncRecord, Targets, Weight } from './model.js';
 import { entryNutrients } from './nutrition.js';
+import { LIMITS } from './recipe.js';
 
 export const BACKUP_APP = 'MacroCaloriesTrack';
 export const BACKUP_FORMAT = 1;
@@ -11,6 +12,9 @@ export interface BackupData {
   foods: Food[];
   entries: Entry[];
   weights: Weight[];
+  /** Dal 29/11/2026; nei backup precedenti mancano e valgono come elenchi vuoti. */
+  recipes: Recipe[];
+  routines: Routine[];
 }
 
 export interface BackupFile {
@@ -150,6 +154,58 @@ function estimate(v: unknown): Estimate | undefined {
   return v;
 }
 
+function foodRef(o: unknown): FoodRef {
+  need(isObj(o), 'voce non valida');
+  const qty = reqNum(o, 'qty', 0, LIMITS.qty);
+  need(qty > 0, 'campo “qty” fuori intervallo');
+  return clean({
+    refId: reqStr(o, 'refId', 100),
+    name: reqStr(o, 'name', 200),
+    brand: optStr(o, 'brand', 200),
+    unit: unit(o),
+    qty,
+    per100: nutrients(o.per100),
+    serving: entryServing(o.serving),
+  });
+}
+
+function refs<T>(v: unknown, max: number, what: string, fn: (o: unknown) => T): T[] {
+  need(Array.isArray(v) && v.length >= 1 && v.length <= max, `${what} non validi`);
+  return v.map(fn);
+}
+
+function recipe(o: unknown): Recipe {
+  need(isObj(o), 'record non valido');
+  need(o.favorite === undefined || typeof o.favorite === 'boolean', 'campo “favorite” non valido');
+  const servings = reqNum(o, 'servings', 1, LIMITS.servings);
+  need(Number.isInteger(servings), 'campo “servings” non valido');
+  return clean({
+    ...base(o),
+    name: reqStr(o, 'name', LIMITS.name),
+    ingredients: refs(o.ingredients, LIMITS.ingredients, 'ingredienti', foodRef),
+    finalWeight: optNum(o, 'finalWeight', 1, LIMITS.weight),
+    servings,
+    instructions: optStr(o, 'instructions', LIMITS.instructions),
+    favorite: o.favorite === true ? true : undefined,
+    createdAt: reqNum(o, 'createdAt', 0, 1e15),
+  });
+}
+
+function routineItem(o: unknown): RoutineItem {
+  need(isObj(o) && (o.kind === 'food' || o.kind === 'recipe'), 'voce non valida');
+  return { kind: o.kind, ...foodRef(o) };
+}
+
+function routine(o: unknown): Routine {
+  need(isObj(o), 'record non valido');
+  return clean({
+    ...base(o),
+    name: reqStr(o, 'name', LIMITS.name),
+    items: refs(o.items, LIMITS.items, 'alimenti', routineItem),
+    createdAt: reqNum(o, 'createdAt', 0, 1e15),
+  });
+}
+
 function weight(o: unknown): Weight {
   need(isObj(o), 'record non valido');
   need(isISODate(o.date) && o.id === o.date, 'data non valida');
@@ -208,9 +264,9 @@ function list<T>(v: unknown, name: string, fn: (o: unknown) => T, errs: string[]
   return out;
 }
 
-export type RecordKind = 'profile' | 'foods' | 'entries' | 'weights';
+export type RecordKind = 'profile' | 'foods' | 'entries' | 'weights' | 'recipes' | 'routines';
 
-const PARSERS: Record<RecordKind, (o: unknown) => SyncRecord> = { profile, foods: food, entries: entry, weights: weight };
+const PARSERS: Record<RecordKind, (o: unknown) => SyncRecord> = { profile, foods: food, entries: entry, weights: weight, recipes: recipe, routines: routine };
 
 /**
  * Valida un elenco di record con le stesse regole del backup (usato anche per i file da Dropbox).
@@ -249,6 +305,9 @@ export function parseBackup(text: string): ParseResult {
     foods: list(d.foods, 'alimenti', food, errs),
     entries: list(d.entries, 'diario', entry, errs),
     weights: list(d.weights, 'pesi', weight, errs),
+    // Assenti nei backup precedenti alle ricette: elenchi vuoti, non un errore.
+    recipes: d.recipes === undefined ? [] : list(d.recipes, 'ricette', recipe, errs),
+    routines: d.routines === undefined ? [] : list(d.routines, 'routine', routine, errs),
   };
   if (errs.length) {
     const more = errs.length > 3 ? ` e altri ${errs.length - 3}` : '';
@@ -258,9 +317,12 @@ export function parseBackup(text: string): ParseResult {
   return { ok: true, data, exportedAt };
 }
 
-export function countAlive(data: BackupData): { foods: number; entries: number; weights: number; profile: boolean } {
+export function countAlive(data: BackupData): { foods: number; entries: number; weights: number; recipes: number; routines: number; profile: boolean } {
   const n = (a: ReadonlyArray<SyncRecord>) => a.filter((r) => !r.deleted).length;
-  return { foods: n(data.foods), entries: n(data.entries), weights: n(data.weights), profile: !!data.profile && !data.profile.deleted };
+  return {
+    foods: n(data.foods), entries: n(data.entries), weights: n(data.weights), recipes: n(data.recipes), routines: n(data.routines),
+    profile: !!data.profile && !data.profile.deleted,
+  };
 }
 
 // ---- CSV per Excel in italiano: separatore ";" e virgola decimale.

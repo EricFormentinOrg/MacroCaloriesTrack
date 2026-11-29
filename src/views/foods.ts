@@ -5,6 +5,19 @@ import * as repo from '../repo.js';
 import { tokens } from '../search.js';
 import { h } from '../ui.js';
 
+export type LibraryTab = 'alimenti' | 'ricette' | 'routine';
+
+/** Navigazione tra Alimenti, Ricette e Routine: sono link (cambiano pagina), non un controllo segmentato. */
+export function libraryNav(active: LibraryTab): HTMLElement {
+  const tabs: ReadonlyArray<{ id: LibraryTab; label: string }> = [
+    { id: 'alimenti', label: 'Alimenti' },
+    { id: 'ricette', label: 'Ricette' },
+    { id: 'routine', label: 'Routine' },
+  ];
+  return h('nav', { class: 'lib-nav', 'aria-label': 'Raccolte' },
+    ...tabs.map((t) => h('a', { href: `#/${t.id}`, class: 'lib-tab', 'aria-current': t.id === active ? 'page' : undefined }, t.label)));
+}
+
 export async function foodsView(): Promise<HTMLElement> {
   let foods = await repo.listFoods();
   const results = h('div', { class: 'results' });
@@ -61,6 +74,7 @@ export async function foodsView(): Promise<HTMLElement> {
       h('h1', null, 'Alimenti'),
       h('p', { class: 'muted' }, foods.length === 1 ? '1 alimento salvato' : `${foods.length} alimenti salvati`),
     ),
+    libraryNav('alimenti'),
     h('div', { class: 'search-row' },
       foods.length ? search : null,
       h('a', { class: 'btn btn-secondary', href: '#/alimento/nuovo' }, 'Nuovo alimento'),

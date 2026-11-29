@@ -2,7 +2,7 @@
 
 Diario alimentare personale: calorie e macronutrienti per pasto, obiettivo calcolato da profilo e peso, storico, backup. Funziona offline come app installata sulla schermata Home dell'iPhone. I dati restano sul dispositivo. Escono solo quando lo chiedi tu: le ricerche su Open Food Facts, la foto o la descrizione inviate per una stima a Gemini o OpenRouter, e la copia cifrata su Dropbox, se la attivi.
 
-Stato: diario con settimana e pesate, banca dati svizzera, Open Food Facts, preferiti, copia di pasti e giorni, sincronizzazione cifrata su Dropbox, valori dall'etichetta con Testo live, stima del pasto da foto o da descrizione con Gemini o OpenRouter, e scheda Andamento (peso, calorie, medie settimanali). Restano ricette e lettura del codice a barre. Il dettaglio è in [docs/PIANO.md](docs/PIANO.md).
+Stato: diario con settimana e pesate, banca dati svizzera, Open Food Facts, preferiti, copia di pasti e giorni, sincronizzazione cifrata su Dropbox, valori dall'etichetta con Testo live, stima del pasto da foto o da descrizione con Gemini o OpenRouter, ricette e routine, e scheda Andamento (peso, calorie, medie settimanali). Resta la lettura del codice a barre. Il dettaglio è in [docs/PIANO.md](docs/PIANO.md).
 
 ## Requisiti
 
@@ -69,6 +69,14 @@ Finché la sincronizzazione non è pronta, il backup è l'unico modo per non per
 ## Valori dall'etichetta
 
 Nell'editor di un alimento, **Leggi dall'etichetta** compila i valori dal testo della tabella nutrizionale. Su iPhone: inquadra la tabella con la Fotocamera (o apri una foto), tieni premuto sul testo, **Seleziona tutto**, **Copia**, poi incolla nell'app. I campi incerti restano evidenziati finché non li controlli.
+
+## Ricette e routine
+
+In **Alimenti → Ricette** crei una ricetta: ingredienti con le quantità (dai tuoi alimenti o dalla banca dati svizzera), peso finale della preparazione se lo conosci (la cottura cambia il peso; senza, vale la somma degli ingredienti), porzioni e preparazione. In **Aggiungi** la ricetta si usa come un alimento, a porzioni o a grammi.
+
+Una **routine** è un gruppo di alimenti che mangi spesso insieme, con le loro quantità (es. la colazione di sempre). La crei in **Alimenti → Routine** oppure dal diario: icona di copia del pasto, poi **Salva come routine**. In **Aggiungi** la routine compare in cima: si apre con le quantità già compilate, le cambi se serve e aggiungi tutto con un tocco.
+
+Ricette e routine usano i valori attuali degli alimenti: se ne correggi uno, si aggiornano. Le voci già nel diario non cambiano.
 
 ## Stima del pasto: foto o descrizione
 
