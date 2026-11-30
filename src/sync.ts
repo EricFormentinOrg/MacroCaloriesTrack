@@ -4,6 +4,7 @@
 // File remoti (cartella dell'app su Dropbox):
 //   /meta.json            in chiaro: salt e parametri della derivazione, valore di controllo
 //   /profile.enc /foods.enc /weights.enc /diary/AAAA-MM.enc   cifrati, contesto = percorso
+//   /recipes.enc /routines.enc   dal 29/11/2026; le versioni precedenti ignorano i file che non conoscono
 // Ogni file contiene tutti i record della sua parte, tombstone compresi. Il merge è per record
 // (updatedAt, poi confronto deterministico); ogni scrittura è condizionata alla revisione letta.
 import { parseRecords } from './backup.js';
@@ -56,6 +57,8 @@ export function kindOf(path: string): RecordKind | undefined {
   if (path === '/profile.enc') return 'profile';
   if (path === '/foods.enc') return 'foods';
   if (path === '/weights.enc') return 'weights';
+  if (path === '/recipes.enc') return 'recipes';
+  if (path === '/routines.enc') return 'routines';
   if (DIARY_RE.test(path)) return 'entries';
   return undefined;
 }

@@ -128,6 +128,47 @@ export interface Entry extends SyncRecord {
   createdAt: number;
 }
 
+/**
+ * Alimento dentro una ricetta o una routine. `refId` punta all'alimento (o, nelle routine, alla ricetta):
+ * nome e valori correnti vengono da lì. La copia di nome, unità e valori serve se l'alimento viene eliminato.
+ */
+export interface FoodRef {
+  refId: string;
+  name: string;
+  brand?: string;
+  unit: Unit;
+  /** Quantità in g o ml. */
+  qty: number;
+  per100: Nutrients;
+  serving?: EntryServing;
+}
+
+/** Ricetta: somma di alimenti con la preparazione. I valori per 100 g seguono gli alimenti. */
+export interface Recipe extends SyncRecord {
+  name: string;
+  ingredients: FoodRef[];
+  /** Peso della preparazione finita in g; senza, vale la somma degli ingredienti (ml contati come g). */
+  finalWeight?: number;
+  /** Porzioni che la ricetta rende: la porzione è il peso diviso per questo numero. */
+  servings: number;
+  instructions?: string;
+  favorite?: boolean;
+  createdAt: number;
+}
+
+export type RoutineItemKind = 'food' | 'recipe';
+
+export interface RoutineItem extends FoodRef {
+  kind: RoutineItemKind;
+}
+
+/** Routine: gruppo di alimenti con le loro quantità, da aggiungere insieme a un pasto (es. la colazione di sempre). */
+export interface Routine extends SyncRecord {
+  name: string;
+  items: RoutineItem[];
+  createdAt: number;
+}
+
 /** Un peso per giorno: id = data. */
 export interface Weight extends SyncRecord {
   date: string;

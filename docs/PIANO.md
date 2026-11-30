@@ -1,6 +1,6 @@
 # MacroCaloriesTrack: piano di implementazione
 
-Ultimo aggiornamento: 27 novembre 2026.
+Ultimo aggiornamento: 29 novembre 2026.
 
 ## Obiettivo
 
@@ -37,7 +37,8 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
   - La chiave è salvata in IndexedDB come non estraibile.
 - **Sincronizzazione** (Fase 3): OAuth PKCE con refresh token, permesso limitato alla cartella dell'app. File remoti:
   - `meta.json`: salt, parametri della derivazione e valore di controllo, in chiaro.
-  - `profile.enc`, `foods.enc`, `weights.enc`.
+  - `profile.enc`, `foods.enc`, `weights.enc`;
+  - `recipes.enc`, `routines.enc` (dal 29 novembre 2026; le versioni precedenti ignorano i file che non conoscono).
   - `diary/AAAA-MM.enc`: un file per mese.
 
   Il merge per record (`src/merge.ts`, già pronto) usa `id`, `updatedAt` e i tombstone per le cancellazioni. Ogni upload è condizionato alla revisione del file remoto; se fallisce, l'app scarica, unisce e riprova.
@@ -47,6 +48,8 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
 - **Food**: nome, marca, barcode facoltativo, unità (g o ml), valori per 100 g/ml, porzioni.
 - **Entry**: data locale, pasto, riferimento all'alimento, quantità in g o ml, copia dei valori per 100, porzione usata.
 - **Weight**: una pesata al giorno, con id uguale alla data.
+- **Recipe**: nome, ingredienti (riferimento all'alimento, quantità in g o ml, copia di nome e valori come riserva), peso finale facoltativo, porzioni, preparazione, preferita.
+- **Routine**: nome e voci (alimenti o ricette, con quantità ed eventuale porzione; stessa copia di riserva).
 - **Profile**:
   - sesso, data di nascita, altezza, livello di attività;
   - obiettivo (perdere, mantenere, aumentare), ritmo in kg a settimana, peso obiettivo;
@@ -141,7 +144,13 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
 
 ### Fase 6: rifiniture (parziale)
 - [x] Copia di un pasto (anche su un altro pasto) o di un giorno intero su un'altra data, con scorciatoie Oggi, Domani e Ieri e "Annulla" nel toast. Le copie hanno id nuovi e gli stessi valori registrati.
-- [ ] Ricette e pasti salvati.
+- [x] Ricette e routine (29/11/2026, chieste da Eric; scelte con lui: record separati, valori che seguono gli alimenti, foglio di conferma per le routine, peso finale facoltativo).
+  - Modello dati: tipi `Recipe` e `Routine` con voci `FoodRef` (riferimento all'alimento o alla ricetta e copia di nome, unità e valori, usata se l'alimento viene eliminato). Store IndexedDB `recipes` e `routines` (database versione 3), file `recipes.enc` e `routines.enc` su Dropbox, sezioni `recipes` e `routines` nel backup (assenti nei backup precedenti: elenchi vuoti; formato del backup invariato). Scelti i record separati perché `syncOnce` ignora i file remoti sconosciuti: un dispositivo non aggiornato non vede ricette e routine ma non va in errore. Una ricetta come alimento con un campo in più avrebbe rischiato la perdita degli ingredienti (le versioni vecchie scartano i campi sconosciuti e potevano riscrivere il record).
+  - Calcoli in `src/recipe.ts` (puro, testato): peso = peso finale o somma degli ingredienti (ml contati come g); valori per 100 g arrotondati come in etichetta; un nutriente facoltativo compare solo se tutti gli ingredienti lo riportano, altrimenti il totale sarebbe sottostimato; porzione = peso / porzioni. Ricette e routine usano i valori correnti degli alimenti; le voci del diario copiano i valori del momento, come sempre. Niente ricette dentro ricette (niente cicli); le routine possono contenere ricette.
+  - Validazione nel backup e nella sync: 1–100 ingredienti, 1–50 voci, porzioni intere da 1 a 100, peso finale 1–50.000 g, quantità oltre 0 fino a 10.000, preparazione fino a 5000 caratteri; un record non valido fa rifiutare il file intero.
+  - Interfaccia: in Alimenti la navigazione Alimenti / Ricette / Routine. Editor della ricetta: ingredienti dai propri alimenti o dalla banca dati svizzera (copiati tra i propri alla conferma della quantità), quantità modificabili, peso finale, porzioni, preparazione, riepilogo con totale, per 100 g e per porzione. Editor della routine con alimenti e ricette. In Aggiungi: routine in cima (foglio con le quantità già compilate, modificabili solo per quella volta, poi un'unica transazione con Annulla), ricette tra preferiti, recenti e ricerca; la ricetta si aggiunge come un alimento, a porzioni (proposta 1) o a grammi. Dal diario: icona di copia del pasto → "Salva come routine". Eliminazione di ricette e routine con Annulla.
+  - Non c'è Open Food Facts nella scelta degli ingredienti: un prodotto confezionato va prima aggiunto da Aggiungi o da Alimenti.
+  - Da verificare su iPhone: uso reale degli editor con la tastiera aperta.
 - [ ] Lettura del codice a barre con Open Food Facts: per i confezionati è più affidabile dell'OCR.
 
 ## Limiti da accettare

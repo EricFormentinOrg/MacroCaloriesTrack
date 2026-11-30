@@ -7,6 +7,8 @@ import { diaryView } from './views/diary.js';
 import { foodEditView } from './views/foodEdit.js';
 import { foodsView } from './views/foods.js';
 import { profileView } from './views/profile.js';
+import { recipeEditView, recipesView } from './views/recipes.js';
+import { routineEditView, routinesView } from './views/routines.js';
 import { settingsView } from './views/settings.js';
 import { trendsView } from './views/trends.js';
 
@@ -31,6 +33,12 @@ function resolve(hash: string): Route {
       const ctx = isISODate(b) && isMeal(c) ? { date: b, meal: c } : undefined;
       return { tab: ctx ? 'diario' : 'alimenti', render: () => foodEditView(a ?? 'nuovo', ctx) };
     }
+    case 'ricette':
+      return { tab: 'alimenti', render: recipesView };
+    case 'ricetta':
+      return { tab: 'alimenti', render: () => recipeEditView(a ?? 'nuova') };
+    case 'routine':
+      return { tab: 'alimenti', render: a ? () => routineEditView(a) : routinesView };
     case 'andamento':
       return { tab: 'andamento', render: trendsView };
     case 'profilo':

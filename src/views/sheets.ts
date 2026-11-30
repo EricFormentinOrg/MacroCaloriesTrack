@@ -6,6 +6,7 @@ import type { Entry, Meal } from '../model.js';
 import { refresh } from '../nav.js';
 import * as repo from '../repo.js';
 import { decimalInput, field, h, openSheet, segmented, toast } from '../ui.js';
+import { saveMealAsRoutine } from './routines.js';
 
 const whenLabel = (date: string): string => {
   const t = dayTitle(date);
@@ -64,7 +65,7 @@ export async function openCopySheet(o: { entries: ReadonlyArray<Entry>; from: st
   if (!o.entries.length) return;
   const today = todayISO();
   const what = o.meal ? mealLabel(o.meal) : 'il giorno';
-  const res = await openSheet<{ date: string; meal?: Meal }>(`Copia ${what}`, (close) => {
+  const res = await openSheet<{ date: string; meal?: Meal } | 'routine'>(`Copia ${what}`, (close) => {
     // Da un giorno passato si copia di solito su oggi; da oggi, su domani.
     let target = o.from === today ? addDays(today, 1) : today;
     let meal: Meal | undefined = o.meal;
@@ -105,12 +106,18 @@ export async function openCopySheet(o: { entries: ReadonlyArray<Entry>; from: st
       o.meal ? segmented('Pasto', MEALS.map((m) => ({ value: m.id, label: m.label })), o.meal, (v) => { meal = v; }) : null,
       error,
       h('div', { class: 'sheet-actions' },
+        // Un pasto che si ripete uguale: meglio una routine che copiarlo ogni volta.
+        o.meal ? h('button', { type: 'button', class: 'btn btn-quiet copy-routine', onClick: () => close('routine') }, 'Salva come routine') : null,
         h('button', { type: 'button', class: 'btn btn-quiet', onClick: () => close() }, 'Annulla'),
         h('button', { type: 'submit', class: 'btn btn-primary' }, 'Copia'),
       ),
     );
   });
   if (!res) return;
+  if (res === 'routine') {
+    if (o.meal) await saveMealAsRoutine(o.entries, o.meal);
+    return;
+  }
   const copies = await repo.copyEntries(o.entries, res.date, res.meal);
   refresh();
   const where = res.meal ? `${mealLabel(res.meal).toLowerCase()} di ${whenLabel(res.date)}` : whenLabel(res.date);

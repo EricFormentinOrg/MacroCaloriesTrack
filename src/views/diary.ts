@@ -4,6 +4,7 @@ import { fmt1, fmtG, fmtInt, fmtQty } from '../format.js';
 import { MEALS, estimateLabel } from '../model.js';
 import type { Entry, Meal, Nutrients, Profile, Targets, Weight } from '../model.js';
 import { refresh } from '../nav.js';
+import { recipeServing } from '../recipe.js';
 import { computePlan, entryNutrients, sum } from '../nutrition.js';
 import type { Plan } from '../nutrition.js';
 import * as repo from '../repo.js';
@@ -226,12 +227,14 @@ function entryRow(e: Entry): HTMLElement {
 
 async function editEntry(e: Entry): Promise<void> {
   const food = await repo.getFood(e.foodId);
+  // Voce da ricetta: la porzione è quella attuale della ricetta.
+  const recipe = food ? undefined : await repo.getRecipe(e.foodId);
   const res = await openQtySheet({
     title: e.name,
     brand: e.brand,
     unit: e.unit,
     per100: e.per100,
-    servings: food?.servings ?? [],
+    servings: food?.servings ?? (recipe ? [recipeServing(recipe)] : []),
     meal: e.meal,
     initial: { qty: e.qty, serving: e.serving },
     confirmLabel: 'Salva',

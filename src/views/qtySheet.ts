@@ -21,6 +21,8 @@ export interface QtyOptions {
   initial: { qty: number; serving?: EntryServing };
   confirmLabel: string;
   allowDelete?: boolean;
+  /** Ingredienti e voci di routine: niente scelta del pasto. */
+  hideMeal?: boolean;
 }
 
 export const MAX_QTY = 10000;
@@ -109,7 +111,7 @@ export function openQtySheet(o: QtyOptions): Promise<QtyResult | 'delete' | unde
       h('div', { class: 'qty-row' }, amount, unitSel),
       preview,
       error,
-      segmented('Pasto', MEALS.map((m) => ({ value: m.id, label: m.label })), meal, (v) => { meal = v; }, true),
+      o.hideMeal ? null : segmented('Pasto', MEALS.map((m) => ({ value: m.id, label: m.label })), meal, (v) => { meal = v; }, true),
       h('div', { class: 'sheet-actions' },
         o.allowDelete ? h('button', { type: 'button', class: 'btn btn-danger-text', onClick: () => close('delete') }, 'Elimina') : null,
         h('button', { type: 'button', class: 'btn btn-quiet', onClick: () => close() }, 'Annulla'),

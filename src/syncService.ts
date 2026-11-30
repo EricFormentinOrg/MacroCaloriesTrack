@@ -3,7 +3,7 @@
 import * as db from './db.js';
 import type { SyncKeyRecord, SyncStateRecord } from './db.js';
 import { DropboxError, download, getAuth, isConnected, listFolder, upload } from './dropboxClient.js';
-import type { Entry, Profile, SyncRecord } from './model.js';
+import type { Entry, Profile, Recipe, Routine, SyncRecord } from './model.js';
 import { refresh } from './nav.js';
 import { ConflictError, META_PATH, createRemote, diaryPath, joinRemote, kindOf, parseMeta, syncOnce } from './sync.js';
 import type { Local, Remote } from './sync.js';
@@ -13,11 +13,15 @@ import { toast } from './ui.js';
 
 const local: Local = {
   async paths() {
-    const [profile, foods, weights, entries] = await Promise.all([db.get('kv', 'profile'), db.getAll('foods'), db.getAll('weights'), db.getAll('entries')]);
+    const [profile, foods, weights, entries, recipes, routines] = await Promise.all([
+      db.get('kv', 'profile'), db.getAll('foods'), db.getAll('weights'), db.getAll('entries'), db.getAll('recipes'), db.getAll('routines'),
+    ]);
     const out = new Set<string>();
     if (profile) out.add('/profile.enc');
     if (foods.length) out.add('/foods.enc');
     if (weights.length) out.add('/weights.enc');
+    if (recipes.length) out.add('/recipes.enc');
+    if (routines.length) out.add('/routines.enc');
     for (const e of entries) out.add(diaryPath(e.date));
     return [...out];
   },
@@ -29,6 +33,8 @@ const local: Local = {
       }
       case 'foods': return db.getAll('foods');
       case 'weights': return db.getAll('weights');
+      case 'recipes': return db.getAll('recipes');
+      case 'routines': return db.getAll('routines');
       case 'entries': return db.entriesByMonth(path.slice(7, 14));
       default: return [];
     }
@@ -39,6 +45,8 @@ const local: Local = {
     else if (kind === 'foods') await db.putBatch({ foods: records as db.Stores['foods'][] }, true);
     else if (kind === 'weights') await db.putBatch({ weights: records as db.Stores['weights'][] }, true);
     else if (kind === 'entries') await db.putBatch({ entries: records as Entry[] }, true);
+    else if (kind === 'recipes') await db.putBatch({ recipes: records as Recipe[] }, true);
+    else if (kind === 'routines') await db.putBatch({ routines: records as Routine[] }, true);
   },
 };
 
@@ -171,7 +179,8 @@ export async function syncNow(): Promise<number | undefined> {
     await db.put('kv', { id: 'sync-state', files: r.state.files, lastSync: Date.now() });
     if (r.pulled) {
       // Ridisegna solo le viste di sola lettura: in Aggiungi, editor o Impostazioni cancellerebbe ciò che si sta scrivendo.
-      if (/^#?\/?(diario(\/.*)?|alimenti)?$/.test(location.hash)) refresh();
+      // Solo viste di sola lettura: negli editor si cancellerebbe ciò che si sta scrivendo.
+      if (/^#?\/?(diario(\/.*)?|alimenti|ricette|routine)?$/.test(location.hash)) refresh();
       toast(r.pulled === 1 ? 'Arrivata 1 modifica da un altro dispositivo' : `Arrivate ${r.pulled} modifiche da altri dispositivi`);
     }
     return r.pulled;
