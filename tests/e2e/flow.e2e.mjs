@@ -272,8 +272,12 @@ try {
   // BMR 10×81,9 + 6,25×180 − 5×35 + 5 = 1774; ×1,55 − 550 = 2199,7 → 2200
   assert.match(await page.textContent('.hero-sub'), /su 2\.?200$/);
 
-  // Pesata di ieri, dalla settimana.
-  await page.click(`.week-strip a[href="#/diario/${yesterday}"]`);
+  // Pesata di ieri, dalla settimana (lunedì–domenica). Di lunedì ieri è nella settimana prima:
+  // si arriva con "Giorno precedente". Prima il test falliva ogni lunedì (CI del 30/11/2026).
+  const strip = page.locator(`.week-strip a[href="#/diario/${yesterday}"]`);
+  if (await strip.count()) await strip.click();
+  else await page.click('a[aria-label="Giorno precedente"]');
+  await page.waitForURL(`**#/diario/${yesterday}`);
   await page.waitForSelector('.weight-row button:has-text("Registra")');
   assert.match(await page.textContent('.weight-row'), /non registrato/, 'nessuna pesata prima di ieri');
   await page.click('.weight-row button:has-text("Registra")');
