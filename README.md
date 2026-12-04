@@ -78,6 +78,8 @@ Una **routine** è un gruppo di alimenti che mangi spesso insieme, con le loro q
 
 Ricette e routine usano i valori attuali degli alimenti: se ne correggi uno, si aggiornano. Le voci già nel diario non cambiano.
 
+In **Aggiungi** trovi in cima, dopo le routine, quello che hai mangiato allo stesso pasto nei 14 giorni precedenti: i singoli alimenti (i più frequenti prima, con l'ultima quantità) e i pasti interi da riaggiungere con **Aggiungi tutto**.
+
 ## Stima del pasto: foto o descrizione
 
 In **Aggiungi**:

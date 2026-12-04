@@ -407,6 +407,11 @@ a { color: var(--accent); }
 .res-group + .res-group { margin-top: 4px; }
 .off-cta { width: 100%; margin-top: 6px; }
 .off-hint { font-size: .8125rem; margin-top: 6px; }
+/* Pasti interi dei giorni scorsi in Aggiungi. Specificità alta: .btn è definito più avanti. */
+.list li.past-meal { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; }
+.past-meal-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.past-meal-main .row-sub { white-space: normal; }
+.past-meal .past-meal-add { flex: none; padding: 0 12px; }
 .source-note { font-size: .8125rem; }
 .review { background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; margin-bottom: 16px; }
 .review .warn { background: none; padding: 0; }

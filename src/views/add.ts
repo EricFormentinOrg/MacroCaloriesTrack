@@ -2,9 +2,11 @@ import { catalogFood, searchCatalog } from '../catalog.js';
 import type { Catalog, CatalogItem } from '../catalog.js';
 import { foodRow, itemRow, matchesFood, per100Label } from '../components.js';
 import type { FavToggle } from '../components.js';
-import { dayTitle, longDate } from '../dates.js';
-import { fmtInt } from '../format.js';
-import { mealLabel } from '../model.js';
+import { addDays, dayTitle, longDate } from '../dates.js';
+import { fmtInt, fmtQty } from '../format.js';
+import { HISTORY_DAYS, estimateIdPrefix, mealHistory } from '../mealHistory.js';
+import type { FoodHabit, PastMeal } from '../mealHistory.js';
+import { estimateLabel, mealLabel } from '../model.js';
 import type { Entry, EntryServing, Food, Meal, Nutrients, Recipe, Routine, Serving, Unit } from '../model.js';
 import { isBarcode, offFood, reviewNotes } from '../off.js';
 import type { OffProduct } from '../off.js';
@@ -28,8 +30,28 @@ type OffState =
   | { status: 'done'; query: string; products: OffProduct[]; count: number; note?: string; alt?: boolean }
   | { status: 'error'; query: string; message: string };
 
+/** "Mangiati a pranzo", "Mangiati come spuntino". */
+const MEAL_PREP: Record<Meal, string> = { breakfast: 'a colazione', lunch: 'a pranzo', dinner: 'a cena', snack: 'come spuntino' };
+const MEAL_PLURAL: Record<Meal, string> = { breakfast: 'Colazioni', lunch: 'Pranzi', dinner: 'Cene', snack: 'Spuntini' };
+
+/** "ieri", "lunedì 1 dicembre": per le frasi, con l'iniziale minuscola. */
+const when = (d: string): string => {
+  const t = dayTitle(d);
+  return t.charAt(0).toLowerCase() + t.slice(1);
+};
+
+type Initial = { qty: number; serving?: EntryServing };
+
 export async function addView(date: string, meal: Meal, openFoodId?: string): Promise<HTMLElement> {
-  const [initialFoods, recent, recipes, routines] = await Promise.all([repo.listFoods(), repo.recentUsage(30), repo.listRecipes(), repo.listRoutines()]);
+  const [initialFoods, recent, recipes, routines, past] = await Promise.all([
+    repo.listFoods(),
+    repo.recentUsage(30),
+    repo.listRecipes(),
+    repo.listRoutines(),
+    repo.entriesBetween(addDays(date, -HISTORY_DAYS), addDays(date, -1)),
+  ]);
+  // Stesso pasto nei giorni scorsi: chi mangia spesso le stesse cose le ritrova in cima.
+  const usual = mealHistory(past, meal, date);
   let foods = initialFoods;
   let byId = new Map(foods.map((f) => [f.id, f]));
   const recipeById = new Map(recipes.map((r) => [r.id, r]));
@@ -54,7 +76,8 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     },
     onKeydown: (e: KeyboardEvent) => {
       // Invio avvia la ricerca remota solo quando quella locale non trova niente.
-      if (e.key === 'Enter' && query.trim() && !results.querySelector('.res-group[data-src="mine"], .res-group[data-src="ch"], .res-group[data-src="recipes"], .res-group[data-src="routines"]')) void runOff();
+      const local = ['habit', 'mine', 'ch', 'recipes', 'routines'].map((src) => `.res-group[data-src="${src}"]`).join(', ');
+      if (e.key === 'Enter' && query.trim() && !results.querySelector(local)) void runOff();
     },
   });
 
@@ -135,6 +158,44 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     });
   }
 
+  /** Alimento mangiato a questo pasto nei giorni scorsi, con l'ultima quantità. */
+  function habitRow(x: FoodHabit): HTMLElement {
+    const e = x.last;
+    const f = byId.get(x.key);
+    const r = f ? undefined : recipeById.get(x.key);
+    const times = x.days === 1 ? '1 volta' : `${x.days} volte`;
+    // Senza alimento o ricetta dietro (stima, alimento eliminato) si riaggiunge con i valori registrati.
+    const kind = r ? 'Ricetta' : !f && e.estimate ? estimateLabel(e.estimate) : undefined;
+    return itemRow({
+      title: e.name,
+      sub: [kind, e.brand, `${times}, l’ultima ${when(e.date)}: ${fmtQty(e)}`].filter(Boolean).join(', '),
+      per100: f ? f.per100 : r ? recipeAsFood(r, lookup).per100 : e.per100,
+      onPick: () => void pickHabit(x),
+      fav: f ? favOf(f) : undefined,
+    });
+  }
+
+  /** Pasto intero di un giorno scorso, da aggiungere tutto insieme. */
+  function pastMealRow(m: PastMeal): HTMLElement {
+    const names = m.entries.map((e) => e.name).join(', ');
+    const again = m.repeats === 0 ? '' : m.repeats === 1 ? ' Uguale anche un altro giorno.' : ` Uguale anche altri ${m.repeats} giorni.`;
+    const day = dayTitle(m.date);
+    return h('li', { class: 'past-meal' },
+      h('span', { class: 'past-meal-main' },
+        h('span', { class: 'row-title' }, `${day}, ${fmtInt(m.kcal)} kcal`),
+        h('span', { class: 'row-sub' }, `${names}.${again}`),
+      ),
+      h('button', {
+        type: 'button',
+        class: 'btn btn-secondary past-meal-add',
+        'aria-label': `Aggiungi tutto: ${mealLabel(meal).toLowerCase()} di ${when(m.date)}`,
+        onClick: () => void addPastMeal(m),
+      }, 'Aggiungi tutto'),
+    );
+  }
+
+  const habitMatches = (x: FoodHabit, toks: ReadonlyArray<string>): boolean => matchesAll(norm(`${x.last.name} ${x.last.brand ?? ''}`), toks);
+
   function offSection(toks: string[]): HTMLElement {
     const q = query.trim();
     const barcode = isBarcode(q);
@@ -176,21 +237,29 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
   function render(): void {
     const toks = tokens(query);
     const blocks: Node[] = [];
+    const habitTitle = `Mangiati ${MEAL_PREP[meal]} di recente`;
     if (!toks.length) {
       if (routines.length) blocks.push(group('routines', 'Routine', list(routines.map(routineRow))));
+      if (usual.foods.length) blocks.push(group('habit', habitTitle, list(usual.foods.map(habitRow))));
+      if (usual.meals.length) blocks.push(group('past-meals', `${MEAL_PLURAL[meal]} dei giorni scorsi`, list(usual.meals.map(pastMealRow))));
       const favs: Array<Food | Recipe> = [...recipes.filter((r) => r.favorite), ...foods.filter((f) => f.favorite)];
       if (favs.length) blocks.push(group('fav', 'Preferiti', mixedList(favs)));
-      const rec = [...recent.keys()].map((id) => byId.get(id) ?? recipeById.get(id)).filter((x): x is Food | Recipe => !!x).slice(0, 12);
+      // Senza ripetere quelli già proposti per questo pasto.
+      const shown = new Set(usual.foods.map((x) => x.key));
+      const rec = [...recent.keys()].filter((id) => !shown.has(id)).map((id) => byId.get(id) ?? recipeById.get(id)).filter((x): x is Food | Recipe => !!x).slice(0, 12);
       if (rec.length) blocks.push(group('recent', 'Usati di recente', mixedList(rec)));
       if (recipes.length) blocks.push(group('recipes-all', 'Le tue ricette', list(recipes.map(recipeRow))));
       if (foods.length) blocks.push(group('all', 'Tutti i tuoi alimenti', mineList(foods)));
-      else blocks.push(h('p', { class: 'empty' }, 'Cerca un alimento: oltre ai tuoi trovi gli alimenti generici della banca dati svizzera e i prodotti confezionati di Open Food Facts. Puoi anche crearne uno copiando i valori dall’etichetta.'));
+      else if (!usual.foods.length) blocks.push(h('p', { class: 'empty' }, 'Cerca un alimento: oltre ai tuoi trovi gli alimenti generici della banca dati svizzera e i prodotti confezionati di Open Food Facts. Puoi anche crearne uno copiando i valori dall’etichetta.'));
     } else {
       const rts = routines.filter((r) => matchesAll(norm(r.name), toks));
       if (rts.length) blocks.push(group('routines', 'Routine', list(rts.map(routineRow))));
-      const rcs = recipes.filter((r) => matchesAll(norm(r.name), toks)).sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
+      const habits = usual.foods.filter((x) => habitMatches(x, toks));
+      if (habits.length) blocks.push(group('habit', habitTitle, list(habits.map(habitRow))));
+      const shown = new Set(habits.map((x) => x.key));
+      const rcs = recipes.filter((r) => !shown.has(r.id) && matchesAll(norm(r.name), toks)).sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
       if (rcs.length) blocks.push(group('recipes', 'Le tue ricette', list(rcs.map(recipeRow))));
-      const mine = foods.filter((f) => matchesFood(f, toks)).sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
+      const mine = foods.filter((f) => !shown.has(f.id) && matchesFood(f, toks)).sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
       if (mine.length) blocks.push(group('mine', 'I tuoi alimenti', mineList(mine)));
       if (catalog) {
         const taken = new Set(foods.filter((f) => f.source === 'ch' && f.sourceId).map((f) => f.sourceId as string));
@@ -207,9 +276,14 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
 
   interface Pickable { name: string; brand?: string; unit: Unit; per100: Nutrients; servings: Serving[] }
 
+  /** Ultima quantità usata per un alimento, a qualunque pasto. */
+  const lastUse = (id: string): Initial | undefined => {
+    const e = recent.get(id);
+    return e ? { qty: e.qty, serving: e.serving } : undefined;
+  };
+
   /** Foglio quantità; restituisce l'esito solo se l'utente conferma. */
-  function askQty(x: Pickable, lastId?: string, fallback: { qty: number; serving?: EntryServing } = { qty: 100 }) {
-    const last = lastId ? recent.get(lastId) : undefined;
+  function askQty(x: Pickable, initial?: Initial) {
     return openQtySheet({
       title: x.name,
       brand: x.brand,
@@ -218,7 +292,7 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
       servings: x.servings,
       meal,
       // Proponi l'ultima quantità usata: chi mangia lo stesso yogurt ogni mattina non la riscrive.
-      initial: last ? { qty: last.qty, serving: last.serving } : fallback,
+      initial: initial ?? { qty: 100 },
       confirmLabel: 'Aggiungi',
     });
   }
@@ -230,11 +304,11 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
   }
 
   /** Ricetta: si aggiunge come un alimento (porzioni o grammi), con i valori calcolati adesso. */
-  async function pickRecipe(r: Recipe): Promise<void> {
+  async function pickRecipe(r: Recipe, initial?: Initial): Promise<void> {
     const c = recipeAsFood(r, lookup);
     const portion = c.servings[0];
-    const res = await askQty({ name: r.name, unit: 'g', per100: c.per100, servings: [...c.servings] }, r.id,
-      portion ? { qty: portion.qty, serving: { ...portion, count: 1 } } : { qty: 100 });
+    const res = await askQty({ name: r.name, unit: 'g', per100: c.per100, servings: [...c.servings] },
+      initial ?? lastUse(r.id) ?? (portion ? { qty: portion.qty, serving: { ...portion, count: 1 } } : { qty: 100 }));
     if (!res || res === 'delete') return;
     const [e] = await repo.addEntries([{ date, meal: res.meal, foodId: r.id, name: r.name, unit: 'g', qty: res.qty, per100: c.per100, serving: res.serving }]);
     recent.set(r.id, e);
@@ -245,10 +319,52 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     added(await openRoutineSheet(r, date, meal));
   }
 
-  async function pickFood(f: Food): Promise<void> {
-    const res = await askQty(f, f.id);
+  async function pickFood(f: Food, initial: Initial | undefined = lastUse(f.id)): Promise<void> {
+    const res = await askQty(f, initial);
     if (!res || res === 'delete') return;
     await addFood(f, res);
+  }
+
+  /** Dallo storico del pasto: quantità dell'ultima volta a questo pasto. */
+  async function pickHabit(x: FoodHabit): Promise<void> {
+    const e = x.last;
+    const initial: Initial = { qty: e.qty, serving: e.serving };
+    const f = byId.get(x.key);
+    if (f) return pickFood(f, initial);
+    const r = recipeById.get(x.key);
+    if (r) return pickRecipe(r, initial);
+    // Piatto stimato (foto o descrizione) o alimento eliminato: si riaggiunge con i valori registrati l'ultima volta.
+    const res = await openQtySheet({
+      title: e.name,
+      brand: e.brand,
+      unit: e.unit,
+      per100: e.per100,
+      servings: [],
+      meal,
+      initial,
+      confirmLabel: 'Aggiungi',
+    });
+    if (!res || res === 'delete') return;
+    // Le stime hanno un id sintetico ("foto:…", "testo:…") diverso per ogni voce.
+    const prefix = estimateIdPrefix(e.foodId);
+    await repo.addEntries([{
+      date,
+      meal: res.meal,
+      foodId: prefix ? `${prefix}:${crypto.randomUUID()}` : e.foodId,
+      name: e.name,
+      brand: e.brand,
+      unit: e.unit,
+      qty: res.qty,
+      per100: e.per100,
+      serving: res.serving,
+      estimate: e.estimate,
+    }]);
+    toast(`Aggiunto a ${mealLabel(res.meal)}`);
+  }
+
+  /** Pasto intero di un giorno scorso: copie delle voci con i valori registrati, poi il diario con "Annulla". */
+  async function addPastMeal(m: PastMeal): Promise<void> {
+    added(await repo.copyEntries(m.entries, date, meal));
   }
 
   async function pickCatalog(x: CatalogItem): Promise<void> {

@@ -314,6 +314,40 @@ try {
   await page.goto(`${BASE}#/diario/${yesterday}`);
   await page.waitForSelector('.diary');
   assert.equal(await page.locator('.meal .row').count(), 6);
+
+  // Suggerimenti dallo stesso pasto dei giorni scorsi: ieri e oggi pranzo con spaghetti 90 g e olio 10 g.
+  await page.goto(`${BASE}#/aggiungi/${tomorrow}/lunch`);
+  await page.waitForSelector('.add');
+  const habit = page.locator('.results [data-src="habit"]');
+  assert.match(await habit.locator('.list-title').textContent(), /^Mangiati a pranzo di recente$/);
+  assert.equal(await habit.locator('.row').count(), 2);
+  assert.match(await habit.locator('.row >> nth=0').textContent(), /Spaghetti.*2 volte, l’ultima oggi: 90 g/, 'ordine del pasto');
+  const pastMeals = page.locator('.results [data-src="past-meals"]');
+  assert.match(await pastMeals.locator('.list-title').textContent(), /^Pranzi dei giorni scorsi$/);
+  assert.equal(await pastMeals.locator('.past-meal').count(), 1, 'stessa combinazione di ieri: mostrata una volta');
+  assert.match(await pastMeals.locator('.past-meal').textContent(), /Oggi, 41[78] kcal.*Spaghetti.*Olio extravergine.*Uguale anche un altro giorno/);
+  assert.equal(await page.locator('.results [data-src="recent"] .row:has-text("Spaghetti")').count(), 0, 'non ripetuti tra i recenti');
+  await page.screenshot({ path: `${SHOTS}/21-suggerimenti-pasto.png`, fullPage: true });
+  await habit.locator('.row:has-text("Spaghetti")').click();
+  await page.waitForSelector('dialog.sheet[open]');
+  assert.equal(await page.inputValue('dialog .qty-input'), '90', 'ultima quantità a pranzo');
+  await page.fill('dialog .qty-input', '70');
+  await page.click('dialog button:has-text("Aggiungi")');
+  await page.waitForSelector('dialog.sheet', { state: 'detached' });
+  await toast(/Aggiunto a Pranzo/);
+  // Ricerca: il suggerimento compare in cima e non si ripete tra i propri alimenti.
+  await page.fill('.search', 'spag');
+  assert.equal(await habit.locator('.row').count(), 1);
+  assert.equal(await page.locator('.results [data-src="mine"] .row:has-text("Spaghetti")').count(), 0);
+  await page.fill('.search', '');
+  // Pasto intero: aggiunta e annullamento.
+  await pastMeals.locator('button:has-text("Aggiungi tutto")').click();
+  await page.waitForSelector('.diary');
+  await toast(/Aggiunte 2 voci a Pranzo/);
+  assert.equal(await page.locator('.meal:has(h2:text("Pranzo")) .row').count(), 3);
+  await page.click('.toast-action');
+  await page.waitForFunction(() => [...document.querySelectorAll('.meal')].find((m) => m.querySelector('h2')?.textContent === 'Pranzo')?.querySelectorAll('.row').length === 1);
+
   await page.goto(BASE + '#/');
   await page.waitForSelector('.week-strip');
   await page.screenshot({ path: `${SHOTS}/16-diario-settimana.png`, fullPage: true });

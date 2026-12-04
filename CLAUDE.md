@@ -29,6 +29,7 @@ Dopo ogni modifica: `npm run build && npm test`. Dopo modifiche alla UI esegui a
   - `src/stats.ts` (totali per giorno, settimane, tendenza del peso, scala degli assi);
   - `src/recipe.ts` (ricette e routine: peso, totali, valori per 100 g, porzione, valori correnti degli alimenti con copia di riserva, routine da un pasto del diario);
   - `src/dishAi.ts` (stima del pasto da foto o da descrizione, `DishInput`: prompt, richiesta Gemini, schema, validazione della risposta, abbinamento con la banca dati, errori, ordine dei tentativi `dishPlan` con il servizio scelto come primo, valori corretti a mano `editedValues`);
+  - `src/mealHistory.ts` (storico dello stesso pasto per i suggerimenti in Aggiungi: alimenti frequenti e pasti interi);
   - `src/openrouter.ts` (OpenRouter come riserva o alternativa: richiesta Chat Completions, risposta, errori, modelli proposti).
 - `src/sources.ts`: caricamento della banca dati e chiamate a Open Food Facts con cache in IndexedDB; se `cgi/search.pl` non risponde, ricerca su Search-a-licious (risultati `partial`, valori dalla scheda prodotto alla scelta).
 - `src/dropboxClient.ts`: login con codice, token in IndexedDB (`kv`: `dropbox`, `dropbox-pending`), rinnovo, RPC, upload condizionato, download.
