@@ -1,8 +1,11 @@
+import { rankFood } from '../catalog.js';
+import type { Catalog } from '../catalog.js';
 import { foodRow, matchesFood } from '../components.js';
 import type { FavToggle } from '../components.js';
 import type { Food } from '../model.js';
 import * as repo from '../repo.js';
 import { tokens } from '../search.js';
+import { loadCatalog } from '../sources.js';
 import { h } from '../ui.js';
 
 export type LibraryTab = 'alimenti' | 'ricette' | 'routine';
@@ -20,6 +23,7 @@ export function libraryNav(active: LibraryTab): HTMLElement {
 
 export async function foodsView(): Promise<HTMLElement> {
   let foods = await repo.listFoods();
+  let catalog: Catalog | undefined;
   const results = h('div', { class: 'results' });
   const open = (f: Food) => { location.hash = `#/alimento/${f.id}`; };
 
@@ -57,7 +61,7 @@ export async function foodsView(): Promise<HTMLElement> {
       return;
     }
     if (toks.length) {
-      const hits = foods.filter((f) => matchesFood(f, toks));
+      const hits = foods.filter((f) => matchesFood(f, toks, catalog)).sort((a, b) => rankFood(b, toks, catalog) - rankFood(a, toks, catalog));
       results.replaceChildren(hits.length ? list(hits) : h('p', { class: 'empty' }, `Nessun alimento trovato per “${search.value.trim()}”.`));
       return;
     }
@@ -68,6 +72,11 @@ export async function foodsView(): Promise<HTMLElement> {
     );
   }
   render();
+  // La banca dati serve solo a trovare gli alimenti copiati da lì con i loro altri nomi.
+  void loadCatalog().then((c) => {
+    catalog = c;
+    if (search.value.trim()) render();
+  }, () => undefined);
 
   return h('div', { class: 'view foods' },
     h('header', { class: 'view-head' },

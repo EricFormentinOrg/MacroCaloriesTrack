@@ -1,6 +1,6 @@
-import { catalogFood, searchCatalog } from '../catalog.js';
+import { catalogFood, rankFood, searchCatalog } from '../catalog.js';
 import type { Catalog, CatalogItem } from '../catalog.js';
-import { foodRow, itemRow, matchesFood, per100Label } from '../components.js';
+import { catalogSub, foodRow, itemRow, matchesFood, per100Label } from '../components.js';
 import type { FavToggle } from '../components.js';
 import { addDays, dayTitle, longDate } from '../dates.js';
 import { onDayChange } from '../dayWatch.js';
@@ -15,7 +15,7 @@ import { refresh } from '../nav.js';
 import * as repo from '../repo.js';
 import { makeLookup, recipeAsFood } from '../recipe.js';
 import type { Lookup } from '../recipe.js';
-import { matchesAll, norm, rank, tokens } from '../search.js';
+import { matchesText, rank, tokens } from '../search.js';
 import { OffError, loadCatalog, productOff, searchOff } from '../sources.js';
 import { ICONS, h, icon, toast } from '../ui.js';
 import type { Child } from '../ui.js';
@@ -115,10 +115,10 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
   /** Alimenti e ricette mescolati (preferiti, recenti). */
   const mixedList = (xs: Array<Food | Recipe>) => list(xs.map((x) => ('ingredients' in x ? recipeRow(x) : foodRow(x, pickFood, favOf(x)))));
 
-  function catalogRow(x: CatalogItem): HTMLElement {
+  function catalogRow(x: CatalogItem, toks: string[]): HTMLElement {
     return itemRow({
       title: x.name,
-      sub: `${x.category}, ${per100Label(x.per100.kcal, 'g')}`,
+      sub: catalogSub(x, toks),
       per100: x.per100,
       onPick: () => void pickCatalog(x),
       fav: {
@@ -195,7 +195,10 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     );
   }
 
-  const habitMatches = (x: FoodHabit, toks: ReadonlyArray<string>): boolean => matchesAll(norm(`${x.last.name} ${x.last.brand ?? ''}`), toks);
+  const habitMatches = (x: FoodHabit, toks: ReadonlyArray<string>): boolean => {
+    const f = byId.get(x.key);
+    return matchesText(`${x.last.name} ${x.last.brand ?? ''}`, toks) || (!!f && matchesFood(f, toks, catalog));
+  };
 
   function offSection(toks: string[]): HTMLElement {
     const q = query.trim();
@@ -211,7 +214,7 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     const mine = new Set(saved.map((f) => f.sourceId));
     const fresh = products.filter((p) => !mine.has(p.code));
     // Già salvati ma non trovati qui sopra (es. rinominati): senza la riga non si potrebbero scegliere.
-    const hidden = saved.filter((f) => !matchesFood(f, toks));
+    const hidden = saved.filter((f) => !matchesFood(f, toks, catalog));
     const ranked = barcode ? fresh : [...fresh].sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
     const more = off.count > off.products.length ? ` Mostrati i primi ${fmtInt(off.products.length)} di ${fmtInt(off.count)}: aggiungi parole per restringere.` : '';
     return group('off', 'Open Food Facts',
@@ -259,19 +262,19 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
       if (foods.length) blocks.push(group('all', 'Tutti i tuoi alimenti', mineList(foods)));
       else if (!usual.foods.length) blocks.push(h('p', { class: 'empty' }, 'Cerca un alimento: oltre ai tuoi trovi gli alimenti generici della banca dati svizzera e i prodotti confezionati di Open Food Facts. Puoi anche crearne uno copiando i valori dall’etichetta.'));
     } else {
-      const rts = routines.filter((r) => matchesAll(norm(r.name), toks));
+      const rts = routines.filter((r) => matchesText(r.name, toks));
       if (rts.length) blocks.push(group('routines', 'Routine', list(rts.map(routineRow))));
       const habits = usual.foods.filter((x) => habitMatches(x, toks));
       if (habits.length) blocks.push(group('habit', habitTitle, list(habits.map(habitRow))));
       const shown = new Set(habits.map((x) => x.key));
-      const rcs = recipes.filter((r) => !shown.has(r.id) && matchesAll(norm(r.name), toks)).sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
+      const rcs = recipes.filter((r) => !shown.has(r.id) && matchesText(r.name, toks)).sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
       if (rcs.length) blocks.push(group('recipes', 'Le tue ricette', list(rcs.map(recipeRow))));
-      const mine = foods.filter((f) => !shown.has(f.id) && matchesFood(f, toks)).sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
+      const mine = foods.filter((f) => !shown.has(f.id) && matchesFood(f, toks, catalog)).sort((a, b) => rankFood(b, toks, catalog) - rankFood(a, toks, catalog));
       if (mine.length) blocks.push(group('mine', 'I tuoi alimenti', mineList(mine)));
       if (catalog) {
         const taken = new Set(foods.filter((f) => f.source === 'ch' && f.sourceId).map((f) => f.sourceId as string));
         const hits = searchCatalog(catalog.items, toks, 40, taken);
-        if (hits.length) blocks.push(group('ch', 'Banca dati svizzera', list(hits.map(catalogRow))));
+        if (hits.length) blocks.push(group('ch', 'Banca dati svizzera', list(hits.map((x) => catalogRow(x, toks)))));
       } else if (catalogError) {
         blocks.push(h('p', { class: 'form-error' }, `Banca dati degli alimenti non disponibile: ${catalogError}`));
       }

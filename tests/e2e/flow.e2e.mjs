@@ -898,10 +898,14 @@ try {
   assert.equal(await p2.locator('dialog .dish-fallback').count(), 0);
   assert.match(await p2.textContent('dialog .dish-row >> nth=0 >> select'), /Stima dalla descrizione/);
   assert.match(await p2.textContent('dialog .dish-row >> nth=0'), /2 fette di una pizza media/);
-  // Birra abbinata alla banca dati ("Birra, lager", 42 kcal); la pizza no (nome troppo diverso).
+  // Tutte e due abbinate alla banca dati: "Pizza Margherita, cotta nel forno" (238 kcal) e "Birra, lager" (42 kcal).
+  assert.equal(await p2.inputValue('dialog .dish-row >> nth=0 >> select'), 'db');
   assert.equal(await p2.inputValue('dialog .dish-row >> nth=1 >> select'), 'db');
   assert.match(await p2.textContent('dialog .dish-row >> nth=1 >> select'), /Banca dati: Birra, lager/);
-  // Pizza 250 g × 250 = 625; birra 400 ml × 42 = 168 → 793
+  // Pizza 250 g × 238 = 595; birra 400 ml × 42 = 168 → 763
+  assert.match(await p2.textContent('dialog .dish-total'), /Totale 763 kcal/);
+  // Tornando alla stima: 250 g × 250 = 625 → 793
+  await p2.selectOption('dialog .dish-row >> nth=0 >> select', 'ai');
   assert.match(await p2.textContent('dialog .dish-total'), /Totale 793 kcal/);
   await p2.fill('dialog .dish-row >> nth=1 >> .dish-qty', '330');
   // 625 + 330 × 42 / 100 = 625 + 138,6 → 764
@@ -919,7 +923,8 @@ try {
   await p2.waitForSelector('.diary');
   assert.match(await p2.textContent('#toast'), /Aggiunte 2 voci a Cena/);
   assert.equal(await p2.locator('.meal:has(h2:text("Cena")) .row-sub:has-text("stima da descrizione")').count(), 2);
-  assert.match(await p2.textContent('.meal:has(h2:text("Cena")) .meal-kcal'), /^764\s*kcal$/);
+  // Nuova stima, di nuovo con i valori della banca dati: 595 + 138,6 → 734
+  assert.match(await p2.textContent('.meal:has(h2:text("Cena")) .meal-kcal'), /^734\s*kcal$/);
 
   // OpenRouter per primo ma non disponibile: si passa a Gemini (modello scelto sovraccarico, poi Flash-Lite).
   orr.down = true;

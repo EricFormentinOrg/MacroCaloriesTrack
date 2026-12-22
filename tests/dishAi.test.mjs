@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseCatalog } from '../dist/js/catalog.js';
 import { DEFAULT_MODEL, FALLBACK_MODEL, GeminiError, TEXT_MAX, canTryNext, dishPlan, editedValues, geminiError, isAiProvider, isApiKey, matchCatalog, modelLabel, normalizeApiKey, parseDish, prompt, promptFor, requestBody, requestUrl, responseText, textPrompt, totalKcal } from '../dist/js/dishAi.js';
@@ -143,20 +144,30 @@ test('piatto: validazione rigorosa e voci scartate', () => {
   assert.throws(() => parseDish('{"piatto":1}'), /non valida/);
 });
 
-test('abbinamento con la banca dati: solo se il nome corrisponde', () => {
-  const head = { format: 1, source: 'x', publisher: 'x', version: '1', released: '2026-07-01', url: 'https://x', unit: 'g', nutrients: ['kcal', 'fat', 'satFat', 'carbs', 'sugars', 'fiber', 'protein', 'salt'] };
-  const v = [52, 0.3, 0.1, 11.6, 11.5, 1.4, 0.3, 0];
-  const cat = parseCatalog({ ...head, foods: [
-    ['378', 'Mela, cruda', '', 'Frutta', v],
-    ['476', 'Mela cotogna, cruda', '', 'Frutta', v],
-    ['900', 'Riso, bollito', '', 'Cereali', v],
-    ['901', 'Insalata di riso con verdure e tonno', '', 'Cibi', v],
-  ] });
-  assert.equal(matchCatalog('mela cruda', cat.items).item.id, '378');
-  assert.equal(matchCatalog('riso bollito', cat.items).item.id, '900');
-  assert.equal(matchCatalog('lasagne alla bolognese', cat.items), undefined, 'piatto composto: resta la stima');
-  assert.equal(matchCatalog('riso', cat.items)?.item.id, '900', 'parola singola: il nome più corto');
-  assert.equal(matchCatalog('con', cat.items), undefined);
+test('abbinamento con la banca dati: il nome deve dire la stessa cosa', () => {
+  const cat = parseCatalog(JSON.parse(readFileSync('public/data/alimenti-ch.json', 'utf8')));
+  const match = (search, kcal) => matchCatalog(search, cat.items, { kcal, fat: 0, carbs: 0, protein: 0 });
+  const is = (search, kcal, name) => assert.deepEqual([match(search, kcal)?.item.name, match(search, kcal)?.close], [name, true], search);
+  is('mela cruda', 52, 'Mela, cruda');
+  // Prima finivano su "Torta di carote", "Panettone", "Yogurt, al caffè", "Acqua di cocco" e "Salmone, affumicato".
+  is('carote', 41, 'Carota, cruda');
+  is('pane', 265, 'Pane (media)');
+  is('yogurt', 61, 'Yogurt, naturale');
+  is('acqua', 0, 'Acqua potabile (valori medi in Svizzera)');
+  is('salmone', 206, "Salmone d'allevamento, filetto, al vapore (senza aggiunta di grassi o sale)");
+  // Crudo o cotto: lo dice il nome cercato o, se manca, l'energia stimata.
+  is('riso bollito', 130, 'Riso raffinato, bollito in acqua salata (sale non iodato)');
+  is('riso', 130, 'Riso raffinato, bollito in acqua salata (sale non iodato)');
+  is('riso', 350, 'Riso raffinato, secco');
+  is('spaghetti cotti', 158, 'Pasta, cotta in acqua salata (sale non iodato)');
+  is('olio extravergine di oliva', 884, "Olio d'oliva");
+  assert.equal(match('zucchine cotte', 17).item.name.includes('cruda'), false, 'mai il crudo se è cotto');
+  for (const s of ['lasagne alla bolognese', 'spaghetti al pomodoro', 'pizza', 'formaggio', 'insalata mista', 'yogurt greco', 'grana padano', 'con', 'cruda', '']) {
+    assert.equal(match(s, 200), undefined, `${s || '(vuoto)'}: resta la stima`);
+  }
+  // Nome giusto ma energia lontana: proposto, non predefinito.
+  assert.equal(match('frutta secca', 600).close, false);
+  assert.equal(match('tonno', 198).close, false);
 });
 
 test('valori corretti nel foglio di revisione', () => {

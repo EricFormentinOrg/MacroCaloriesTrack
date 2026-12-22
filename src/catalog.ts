@@ -1,8 +1,9 @@
 // Banca dati svizzera dei valori nutritivi (USAV), servita come JSON statico da public/data/.
 // Il file è nostro, ma viene validato come ogni dato esterno: un errore di generazione
 // non deve mai arrivare nel diario.
-import type { FoodSource, NutrientKey, Nutrients, Serving, Unit } from './model.js';
-import { matchesAll, norm, rank } from './search.js';
+import { COMMON_NAMES } from './catalogNames.js';
+import type { Food, FoodSource, NutrientKey, Nutrients, Serving, Unit } from './model.js';
+import { matchesAll, matchesText, rank, words } from './search.js';
 
 export const CATALOG_URL = './data/alimenti-ch.json';
 const NUTRIENT_ORDER: ReadonlyArray<NutrientKey> = ['kcal', 'fat', 'satFat', 'carbs', 'sugars', 'fiber', 'protein', 'salt'];
@@ -14,8 +15,12 @@ export interface CatalogItem {
   synonyms?: string;
   category: string;
   per100: Nutrients;
-  /** Nome, sinonimi e categoria normalizzati per la ricerca. */
-  hay: string;
+  /** Nome e nomi alternativi completi: sinonimi della banca dati e nomi di uso comune (catalogNames.ts). */
+  names: string[];
+  /** Parole dei nomi, per la ricerca. */
+  own: string[];
+  /** Parole della categoria: contano solo se iniziano con ciò che si cerca, senza plurali. */
+  group: string[];
 }
 
 export interface Catalog {
@@ -26,6 +31,7 @@ export interface Catalog {
   url: string;
   unit: Unit;
   items: CatalogItem[];
+  byId: ReadonlyMap<string, CatalogItem>;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -50,13 +56,20 @@ function item(t: unknown, i: number): CatalogItem {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1000) throw new Error(`banca dati: ${k} dell'alimento ${id} non valido`);
     per100[k] = v;
   });
+  // I sinonimi della banca dati sostituiscono la prima parte del nome: "Funghi prataioli, conserva [Champignon]".
+  const comma = nm.indexOf(',');
+  const rest = comma < 0 ? '' : nm.slice(comma);
+  const split = (s: string) => s.split(';').map((x) => x.trim()).filter(Boolean);
+  const names = [nm, ...split(synonyms).map((s) => (s.includes(',') ? s : s + rest)), ...split(COMMON_NAMES[nm] ?? '')];
   return {
     id,
     name: nm,
     ...(synonyms ? { synonyms } : {}),
     category,
     per100: per100 as Nutrients,
-    hay: norm(`${nm} ${synonyms} ${category}`),
+    names,
+    own: [...new Set(names.flatMap(words))],
+    group: words(category),
   };
 }
 
@@ -66,7 +79,8 @@ export function parseCatalog(v: unknown): Catalog {
   if (!Array.isArray(v.nutrients) || v.nutrients.join() !== NUTRIENT_ORDER.join()) throw new Error('banca dati: elenco dei nutrienti inatteso');
   if (!Array.isArray(v.foods) || v.foods.length === 0 || v.foods.length > 20000) throw new Error('banca dati: elenco degli alimenti non valido');
   const items = v.foods.map(item);
-  if (new Set(items.map((x) => x.id)).size !== items.length) throw new Error('banca dati: ID duplicati');
+  const byId = new Map(items.map((x) => [x.id, x]));
+  if (byId.size !== items.length) throw new Error('banca dati: ID duplicati');
   return {
     source: str(v.source, 'nome della fonte', 200),
     publisher: str(v.publisher, 'editore', 200),
@@ -75,15 +89,46 @@ export function parseCatalog(v: unknown): Catalog {
     url: str(v.url, 'indirizzo', 200),
     unit: 'g',
     items,
+    byId,
   };
+}
+
+const matches = (x: CatalogItem, toks: ReadonlyArray<string>): boolean =>
+  matchesAll(x.own, toks) || toks.every((t) => matchesAll(x.own, [t]) || x.group.some((w) => w.startsWith(t)));
+
+/** Pertinenza sul nome migliore; i nomi alternativi valgono poco meno, così a parità vince quello vero. */
+export const rankItem = (x: CatalogItem, toks: ReadonlyArray<string>): number =>
+  Math.max(...x.names.map((n, i) => rank(n, toks) - (i ? 10 : 0)));
+
+/** Nome alternativo che spiega il risultato quando quello della banca dati non contiene le parole cercate. */
+export function aliasFor(x: CatalogItem, toks: ReadonlyArray<string>): string | undefined {
+  if (matchesText(x.name, toks)) return undefined;
+  return x.names.slice(1).filter((n) => matchesText(n, toks)).sort((a, b) => rank(b, toks) - rank(a, toks))[0];
+}
+
+/** Un alimento copiato dalla banca dati si trova anche con i nomi alternativi dell'originale. */
+const origin = (f: FoodName, catalog: Catalog | undefined): CatalogItem | undefined =>
+  f.source === 'ch' && f.sourceId ? catalog?.byId.get(f.sourceId) : undefined;
+
+type FoodName = Pick<Food, 'name' | 'brand' | 'source' | 'sourceId'>;
+
+export function foodMatches(f: FoodName, toks: ReadonlyArray<string>, catalog?: Catalog): boolean {
+  if (matchesText(`${f.name} ${f.brand ?? ''}`, toks)) return true;
+  const x = origin(f, catalog);
+  return !!x && matchesAll(x.own, toks);
+}
+
+export function rankFood(f: FoodName, toks: ReadonlyArray<string>, catalog?: Catalog): number {
+  const x = origin(f, catalog);
+  return Math.max(rank(f.name, toks), x ? rankItem(x, toks) : -Infinity);
 }
 
 /** Risultati ordinati per pertinenza; `exclude` contiene gli ID già copiati tra gli alimenti personali. */
 export function searchCatalog(items: ReadonlyArray<CatalogItem>, toks: ReadonlyArray<string>, limit = 40, exclude?: ReadonlySet<string>): CatalogItem[] {
   if (!toks.length) return [];
   return items
-    .filter((x) => !exclude?.has(x.id) && matchesAll(x.hay, toks))
-    .map((x) => ({ x, s: rank(x.name, toks) }))
+    .filter((x) => !exclude?.has(x.id) && matches(x, toks))
+    .map((x) => ({ x, s: rankItem(x, toks) }))
     .sort((a, b) => b.s - a.s || a.x.name.localeCompare(b.x.name, 'it'))
     .slice(0, limit)
     .map((r) => r.x);

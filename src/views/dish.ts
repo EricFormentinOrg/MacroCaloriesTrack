@@ -180,8 +180,8 @@ function build(close: (v?: Entry[]) => void, flow: Flow, catalogP: Promise<Catal
     }
     const catalog = await catalogP;
     const rows: Row[] = dish.items.map((item) => {
-      const match = catalog ? matchCatalog(item.search, catalog.items) : undefined;
-      return { item, match, values: match ? 'db' : 'ai', invalid: false, qty: item.qty, removed: false };
+      const match = catalog ? matchCatalog(item.search, catalog.items, item.per100) : undefined;
+      return { item, match, values: match?.close ? 'db' : 'ai', invalid: false, qty: item.qty, removed: false };
     });
     review(rows, dish);
   }
@@ -250,7 +250,7 @@ function build(close: (v?: Entry[]) => void, flow: Flow, catalogP: Promise<Catal
           paint();
         },
       },
-        r.match ? h('option', { value: 'db' }, `Banca dati: ${r.match.item.name}`) : null,
+        r.match ? h('option', { value: 'db' }, `Banca dati: ${r.match.item.name}, ${fmtInt(r.match.item.per100.kcal)} kcal`) : null,
         h('option', { value: 'ai' }, words.option),
       );
       select.value = r.values;

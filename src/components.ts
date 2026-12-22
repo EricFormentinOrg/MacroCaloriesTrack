@@ -1,10 +1,8 @@
+import { type Catalog, type CatalogItem, aliasFor, foodMatches } from './catalog.js';
 import { fmtG, fmtInt } from './format.js';
 import { isBarcode, sameBarcode } from './off.js';
 import type { Food, Nutrients, Unit } from './model.js';
-import { matchesAll, norm } from './search.js';
 import { h } from './ui.js';
-
-export { norm };
 
 export function macroMini(n: Nutrients): HTMLElement {
   return h('span', { class: 'mini', 'aria-label': `Proteine ${fmtG(n.protein)} g, carboidrati ${fmtG(n.carbs)} g, grassi ${fmtG(n.fat)} g` },
@@ -14,9 +12,9 @@ export function macroMini(n: Nutrients): HTMLElement {
   );
 }
 
-export function matchesFood(f: Food, toks: ReadonlyArray<string>): boolean {
+export function matchesFood(f: Food, toks: ReadonlyArray<string>, catalog?: Catalog): boolean {
   if (toks.length === 1 && isBarcode(toks[0]) && hasBarcode(f, toks[0])) return true;
-  return matchesAll(norm(`${f.name} ${f.brand ?? ''}`), toks);
+  return foodMatches(f, toks, catalog);
 }
 
 const hasBarcode = (f: Food, code: string): boolean =>
@@ -67,6 +65,16 @@ export function itemRow(d: RowData): HTMLElement {
 
 export const per100Label = (kcal: number | undefined, unit: Unit): string =>
   kcal === undefined ? `energia non indicata` : `${fmtInt(kcal)} kcal per 100 ${unit}`;
+
+/**
+ * Seconda riga di un alimento della banca dati: il nome cercato, se è un altro, o la categoria.
+ * Sul telefono la riga si taglia in fondo: l'energia sta prima della categoria.
+ */
+export function catalogSub(x: CatalogItem, toks: ReadonlyArray<string>): string {
+  const alias = aliasFor(x, toks);
+  const kcal = per100Label(x.per100.kcal, 'g');
+  return alias ? `Anche “${alias}”, ${kcal}` : `${kcal}, ${x.category.toLocaleLowerCase('it')}`;
+}
 
 export function foodRow(f: Food, onPick: (f: Food) => void, fav?: FavToggle): HTMLElement {
   return itemRow({

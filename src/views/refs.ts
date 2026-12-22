@@ -1,15 +1,15 @@
 // Parti condivise da ricette e routine: scelta di un alimento (o di una ricetta) con la quantità,
 // righe con quantità modificabili, riepilogo dei valori.
-import { catalogFood, searchCatalog } from '../catalog.js';
+import { catalogFood, rankFood, searchCatalog } from '../catalog.js';
 import type { Catalog, CatalogItem } from '../catalog.js';
-import { macroMini, matchesFood, per100Label } from '../components.js';
+import { catalogSub, macroMini, matchesFood, per100Label } from '../components.js';
 import { MIN_QTY, fmtCount, fmtInt, parseDecimal, toInput } from '../format.js';
 import type { Food, FoodRef, Nutrients, Recipe, RoutineItemKind } from '../model.js';
 import { scale } from '../nutrition.js';
 import { LIMITS, makeRef, recipeAsFood, resolve, withQty } from '../recipe.js';
 import type { Current, Lookup } from '../recipe.js';
 import * as repo from '../repo.js';
-import { matchesAll, norm, rank, tokens } from '../search.js';
+import { matchesText, tokens } from '../search.js';
 import { loadCatalog } from '../sources.js';
 import { decimalInput, h, openSheet } from '../ui.js';
 import { openQtySheet } from './qtySheet.js';
@@ -54,9 +54,9 @@ export async function pickRef(o: { title: string; foods: Food[]; recipes?: Recip
 
     function render(): void {
       const toks = tokens(search.value);
-      const recipes = (o.recipes ?? []).filter((r) => !toks.length || matchesAll(norm(r.name), toks));
-      const foods = o.foods.filter((f) => !toks.length || matchesFood(f, toks));
-      if (toks.length) foods.sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
+      const recipes = (o.recipes ?? []).filter((r) => !toks.length || matchesText(r.name, toks));
+      const foods = o.foods.filter((f) => !toks.length || matchesFood(f, toks, catalog));
+      if (toks.length) foods.sort((a, b) => rankFood(b, toks, catalog) - rankFood(a, toks, catalog));
       const taken = new Set(o.foods.filter((f) => f.source === 'ch' && f.sourceId).map((f) => f.sourceId as string));
       const ch = catalog && toks.length ? searchCatalog(catalog.items, toks, 30, taken) : [];
       const blocks = [
@@ -65,7 +65,7 @@ export async function pickRef(o: { title: string; foods: Food[]; recipes?: Recip
           return row(r.name, per100Label(c.per100.kcal, 'g'), c.per100, { kind: 'recipe', recipe: r });
         })),
         group('I tuoi alimenti', foods.map((f) => row(f.name, [f.brand, per100Label(f.per100.kcal, f.unit)].filter(Boolean).join(', '), f.per100, { kind: 'food', food: f }))),
-        group('Banca dati svizzera', ch.map((x) => row(x.name, `${x.category}, ${per100Label(x.per100.kcal, 'g')}`, x.per100, { kind: 'ch', item: x }))),
+        group('Banca dati svizzera', ch.map((x) => row(x.name, catalogSub(x, toks), x.per100, { kind: 'ch', item: x }))),
       ].filter((b): b is HTMLElement => !!b);
       results.replaceChildren(...(blocks.length ? blocks : [h('p', { class: 'empty' }, toks.length
         ? `Niente per “${search.value.trim()}”. Prodotti confezionati: aggiungili prima da Aggiungi o da Alimenti.`

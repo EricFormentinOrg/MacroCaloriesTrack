@@ -8,13 +8,13 @@
 // - testo generato in candidates[0].content.parts[].text.
 // L'endpoint più recente "interactions" richiede l'header Api-Revision, che il preflight CORS rifiuta.
 // Le stime sono approssimative (quantità, condimenti nascosti, porzioni non dette). Si salvano solo dopo conferma.
-import { searchCatalog } from './catalog.js';
+import { rankItem } from './catalog.js';
 import type { CatalogItem } from './catalog.js';
 import { parseDecimal } from './format.js';
 import { NUTRIENTS } from './model.js';
 import type { NutrientKey, Nutrients, Unit } from './model.js';
 import { checkFood } from './nutrition.js';
-import { tokens } from './search.js';
+import { isNeutral, nameParts, sameWord, words } from './search.js';
 
 export const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com';
 export const DEFAULT_MODEL = 'gemini-3.8-flash';
@@ -308,23 +308,45 @@ export function parseDish(jsonText: string): Dish {
 
 export interface Match {
   item: CatalogItem;
-  /** Quanto le parole cercate coprono il nome trovato (0–1): sotto 0,5 l'abbinamento non è proposto. */
-  coverage: number;
+  /** Energia vicina alla stima: solo allora i valori della banca dati sono proposti come predefiniti. */
+  close: boolean;
 }
 
+const RAW = /^crud[oaie]$/;
+const COOKED = /^(?:(?:cott|bollit|less|stufat|arrost|arrostit|grigliat|brasat|fritt)[oaie]|vapore|griglia|piastra|padella|forno)$/;
+
+/** Differenza massima di energia tra banca dati e stima: 20%, e comunque 15 kcal per 100 g. */
+const isClose = (db: number, estimate: number): boolean => Math.abs(db - estimate) <= Math.max(15, estimate * 0.2);
+
 /**
- * Cerca nella banca dati svizzera l'alimento generico indicato dal modello. Solo voci che contengono
- * tutte le parole cercate; tra queste, quella con il nome più vicino. Per i piatti composti di solito
- * non c'è abbinamento e restano i valori stimati.
+ * Cerca nella banca dati svizzera l'alimento generico indicato dal modello. Il nome deve dire la stessa cosa,
+ * non solo contenere le parole cercate: "carote" non è la torta di carote, "yogurt" non è lo yogurt al caffè.
+ * In un nome sono ammesse in più solo parole che non cambiano l'alimento (stato, cottura, confezione).
+ * Tra i nomi validi vince quello con l'energia più vicina alla stima. Per i piatti composti di solito non c'è
+ * abbinamento e restano i valori stimati.
  */
-export function matchCatalog(search: string, items: ReadonlyArray<CatalogItem>): Match | undefined {
-  const toks = tokens(search).filter((t) => t.length > 2 && !['con', 'del', 'della', 'alla', 'allo'].includes(t));
-  if (!toks.length) return undefined;
-  const hit = searchCatalog(items, toks, 1)[0];
-  if (!hit) return undefined;
-  const nameToks = tokens(hit.name).filter((t) => t.length > 2);
-  const coverage = nameToks.length ? toks.filter((t) => nameToks.some((n) => n.startsWith(t) || t.startsWith(n))).length / nameToks.length : 0;
-  return coverage >= 0.5 ? { item: hit, coverage } : undefined;
+export function matchCatalog(search: string, items: ReadonlyArray<CatalogItem>, estimate: Nutrients): Match | undefined {
+  const toks = words(search);
+  if (!toks.some((t) => !isNeutral(t))) return undefined;
+  const raw = toks.some((t) => RAW.test(t));
+  const cooked = toks.some((t) => COOKED.test(t));
+  let best: { item: CatalogItem; missing: number; diff: number; rank: number } | undefined;
+  for (const item of items) {
+    // Lo stato si legge sempre dal nome della banca dati: quelli alternativi non lo riportano.
+    const state = words(item.name);
+    if ((raw && state.some((w) => COOKED.test(w))) || (cooked && state.some((w) => RAW.test(w)))) continue;
+    let missing = Infinity;
+    for (const name of item.names) {
+      const main = nameParts(name).main;
+      if (main.some((w) => !isNeutral(w) && !toks.some((t) => sameWord(w, t)))) continue;
+      const absent = toks.filter((t) => !main.some((w) => sameWord(w, t)));
+      if (absent.every(isNeutral)) missing = Math.min(missing, absent.length);
+    }
+    if (missing === Infinity) continue;
+    const c = { item, missing, diff: Math.abs(item.per100.kcal - estimate.kcal), rank: rankItem(item, toks) };
+    if (!best || (c.missing - best.missing || c.diff - best.diff || best.rank - c.rank) < 0) best = c;
+  }
+  return best && { item: best.item, close: isClose(best.item.per100.kcal, estimate.kcal) };
 }
 
 export const totalKcal = (per100: Nutrients, qty: number): number => Math.round((per100.kcal * qty) / 100);

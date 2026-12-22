@@ -7,7 +7,7 @@ import { refresh } from '../nav.js';
 import { LIMITS, makeLookup, per100Of, recipeAsFood, recipeServing, recipeWeight, refreshRef } from '../recipe.js';
 import type { Lookup } from '../recipe.js';
 import * as repo from '../repo.js';
-import { matchesAll, norm, tokens } from '../search.js';
+import { matchesText, tokens } from '../search.js';
 import { confirmSheet, decimalInput, field, h, toast } from '../ui.js';
 import { libraryNav } from './foods.js';
 import { pickRef, refRows, summaryLine, totalOf } from './refs.js';
@@ -75,7 +75,7 @@ export async function recipesView(): Promise<HTMLElement> {
     }
     const toks = tokens(search.value);
     if (toks.length) {
-      const hits = recipes.filter((r) => matchesAll(norm(r.name), toks));
+      const hits = recipes.filter((r) => matchesText(r.name, toks));
       results.replaceChildren(hits.length ? h('ul', { class: 'list' }, ...hits.map(rowOf)) : h('p', { class: 'empty' }, `Nessuna ricetta trovata per “${search.value.trim()}”.`));
       return;
     }

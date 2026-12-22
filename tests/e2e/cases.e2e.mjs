@@ -192,6 +192,62 @@ const cases = {
     return s;
   },
 
+  'ricerca con plurali, apostrofo curvo e nomi di uso comune': async () => {
+    const s = await open();
+    const { page } = s;
+    await go(page, '#/aggiungi/2026-12-22/lunch', '.add');
+    const first = async (q, name) => {
+      await page.fill('.search', q);
+      await page.waitForFunction((n) => document.querySelector('[data-src="ch"] .row-title')?.textContent === n, name);
+    };
+    await first('fragole', 'Fragola, cruda');
+    await first('olio d’oliva', "Olio d'oliva");
+    await first('coca cola', 'Bevanda gassata a base di cola zuccherata');
+    assert.equal(await text(page, '[data-src="ch"] .row-sub'), 'Anche “coca cola”, 40 kcal per 100 g');
+    // Crudo e cotto si distinguono anche con un nome lungo: il titolo va a capo invece di essere tagliato.
+    await page.fill('.search', 'petto di pollo');
+    await page.waitForSelector('[data-src="ch"] .row:has-text("Pollo, petto senza pelle, crudo")');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ricerca.png` });
+    const fits = await page.$$eval('[data-src="ch"] .row-title', (els) => els.map((e) => [e.textContent, e.scrollHeight <= e.clientHeight + 1]));
+    assert.deepEqual(fits.find(([t]) => t === 'Pollo, petto senza pelle, crudo'), ['Pollo, petto senza pelle, crudo', true]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'niente scorrimento orizzontale');
+
+    // Copiato tra i propri alimenti, si trova ancora con lo stesso nome: in Aggiungi e in Alimenti.
+    await first('coca cola', 'Bevanda gassata a base di cola zuccherata');
+    await page.click('[data-src="ch"] .fav-toggle >> nth=0');
+    await page.waitForSelector('[data-src="mine"] .row:has-text("cola zuccherata")');
+    await go(page, '#/alimenti', '.foods');
+    await page.fill('.search', 'coca cola');
+    await page.waitForSelector('.foods .row:has-text("cola zuccherata")');
+    return s;
+  },
+
+  'stima AI: la banca dati solo se è lo stesso alimento': async () => {
+    const s = await open({ batch: { kv: [{ id: 'gemini', apiKey: 'AIzaSyTEST-chiave-di-prova-0123456789ab', model: 'gemini-3.8-flash' }] } });
+    const { ctx, page } = s;
+    const it = (name, kcal) => ({ name, search: name.toLowerCase(), grams: 100, unit: 'g', confidence: 'alta', per100: { kcal, fat: 0, carbs: Math.min(kcal / 4, 90), protein: 0 } });
+    const items = [it('Carote', 41), it('Yogurt', 61), it('Frutta secca', 600), it('Pasta al forno della nonna', 180)];
+    await ctx.route('https://generativelanguage.googleapis.com/**', (route) => {
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type,x-goog-api-key' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers,
+        body: JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify({ items }) }] }, finishReason: 'STOP' }] }) });
+    });
+    await go(page, '#/aggiungi/2026-12-22/lunch', '.add');
+    await page.click('button:has-text("Descrivi il pasto")');
+    await page.fill('dialog textarea', 'carote, yogurt, frutta secca, pasta al forno');
+    await page.click('dialog button:has-text("Analizza")');
+    await page.waitForSelector('dialog .dish-row >> nth=3');
+    const got = await page.$$eval('dialog .dish-source', (els) => els.map((e) => [e.value, e.querySelector('[value="db"]')?.textContent ?? null]));
+    assert.deepEqual(got, [
+      ['db', 'Banca dati: Carota, cruda, 42 kcal'],
+      ['db', 'Banca dati: Yogurt, naturale, 66 kcal'],
+      ['ai', 'Banca dati: Frutta (media), secca, 278 kcal'],
+      ['ai', null],
+    ]);
+    return s;
+  },
+
   'quantità piccolissima in una ricetta e backup': async () => {
     const s = await open({ batch: { foods: [food('f1', 'Riso'), food('f2', 'Zafferano')] } });
     const { page } = s;
@@ -305,8 +361,12 @@ const cases = {
 
 let failed = 0;
 const only = process.argv[2];
-for (const [name, run] of Object.entries(cases)) {
-  if (only && !name.includes(only)) continue;
+const queue = Object.entries(cases).filter(([name]) => !only || name.includes(only));
+/** I casi non condividono niente (un contesto del browser ciascuno): ne girano quattro alla volta. */
+async function worker() {
+  for (let next = queue.shift(); next; next = queue.shift()) await runCase(...next);
+}
+async function runCase(name, run) {
   const t = Date.now();
   try {
     const { ctx, problems } = await run();
@@ -318,6 +378,7 @@ for (const [name, run] of Object.entries(cases)) {
     console.error(`FAIL ${name}\n${e.stack ?? e}`);
   }
 }
+await Promise.all([1, 2, 3, 4].map(worker));
 await browser.close();
 server.kill();
 console.log(failed ? `casi: ${failed} falliti` : 'casi: tutti superati');
