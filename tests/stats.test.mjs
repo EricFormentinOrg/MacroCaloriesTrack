@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dailyTotals, dayState, niceScale, rangeDates, sortedWeights, weekDates, weekStart, weeklySummary, weightAt, weightTrend } from '../dist/js/stats.js';
+import { dailyTotals, dayState, niceScale, rangeDates, sortedWeights, targetGapText, weekDates, weekStart, weeklySummary, weightAt, weightTrend } from '../dist/js/stats.js';
 
 const e = (id, date, qty, extra = {}) => ({ id, date, meal: 'lunch', foodId: 'f', name: 'x', unit: 'g', qty, per100: { kcal: 100, fat: 1, carbs: 10, protein: 5 }, createdAt: 1, updatedAt: 1, ...extra });
 const w = (date, kg, extra = {}) => ({ id: date, date, kg, updatedAt: 1, ...extra });
@@ -57,4 +57,14 @@ test('scala degli assi', () => {
   assert.deepEqual(niceScale(0, 2350, 6), { min: 0, max: 2500, step: 500 });
   const flat = niceScale(80, 80);
   assert.ok(flat.min < 80 && flat.max > 80);
+});
+
+test('distanza dal peso obiettivo, nel verso scelto', () => {
+  assert.equal(targetGapText(80, 75, 'lose'), 'Obiettivo 75 kg: mancano 5 kg.');
+  assert.equal(targetGapText(70, 75, 'gain'), 'Obiettivo 75 kg: mancano 5 kg.', 'aumentando, sotto l’obiettivo manca ancora');
+  assert.equal(targetGapText(74, 75, 'gain'), 'Obiettivo 75 kg: manca 1 kg.');
+  assert.equal(targetGapText(73.8, 75, 'lose'), 'Obiettivo di 75 kg superato di 1,2 kg.');
+  assert.equal(targetGapText(76, 75, 'gain'), 'Obiettivo di 75 kg superato di 1 kg.');
+  assert.equal(targetGapText(75.04, 75, 'lose'), 'Obiettivo di 75 kg raggiunto.');
+  assert.equal(targetGapText(76, 75, 'maintain'), 'Peso obiettivo 75 kg: sei 1 kg sopra.');
 });

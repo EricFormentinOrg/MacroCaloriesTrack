@@ -42,6 +42,9 @@ export interface OffProduct {
 
 export const isBarcode = (s: string): boolean => /^\d{8,14}$/.test(s.trim());
 
+/** Stesso prodotto: un codice UPC a 12 cifre e il suo EAN-13 differiscono solo per gli zeri iniziali. */
+export const sameBarcode = (a: string, b: string): boolean => a.trim().replace(/^0+/, '') === b.trim().replace(/^0+/, '');
+
 export function productUrl(code: string): string {
   if (!isBarcode(code)) throw new Error('Codice a barre non valido');
   return `${OFF_ORIGIN}/api/v2/product/${code.trim()}.json?fields=${FIELDS}`;

@@ -1,3 +1,4 @@
+import { startDayWatch } from './dayWatch.js';
 import { openDb } from './db.js';
 import { ensureMeta } from './repo.js';
 import { startRouter } from './router.js';
@@ -34,6 +35,7 @@ async function main(): Promise<void> {
   reportFailures();
   startRouter(root);
   registerServiceWorker();
+  startDayWatch();
   startAutoSync();
   // Senza persistenza il browser può svuotare IndexedDB sotto pressione di spazio.
   navigator.storage?.persist?.().catch(() => {});

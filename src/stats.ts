@@ -1,6 +1,7 @@
 // Statistiche per diario e andamento: totali per giorno, settimane, serie del peso. Modulo puro.
 import { addDays, parseISODate, toISODate } from './dates.js';
-import type { Entry, Nutrients, Weight } from './model.js';
+import { fmt1 } from './format.js';
+import type { Entry, Goal, Nutrients, Weight } from './model.js';
 import { entryNutrients, sum } from './nutrition.js';
 
 /** Totali per giorno, solo voci vive. */
@@ -61,6 +62,19 @@ export function weightTrend(sorted: ReadonlyArray<Weight>, days = 7): Point[] {
     const win = sorted.filter((x) => x.date >= from && x.date <= w.date);
     return { date: w.date, kg: Math.round((win.reduce((a, x) => a + x.kg, 0) / win.length) * 10) / 10 };
   });
+}
+
+/** Distanza dal peso obiettivo, nel verso dell'obiettivo: perdendo o aumentando può mancare o essere superato. */
+export function targetGapText(kg: number, targetKg: number, goal: Goal): string {
+  const gap = Math.round((kg - targetKg) * 10) / 10;
+  const target = `${fmt1(targetKg)} kg`;
+  const dist = `${fmt1(Math.abs(gap))} kg`;
+  if (gap === 0) return `Obiettivo di ${target} raggiunto.`;
+  if (goal === 'maintain') return `Peso obiettivo ${target}: sei ${dist} ${gap > 0 ? 'sopra' : 'sotto'}.`;
+  const missing = goal === 'lose' ? gap > 0 : gap < 0;
+  return missing
+    ? `Obiettivo ${target}: ${Math.abs(gap) === 1 ? 'manca' : 'mancano'} ${dist}.`
+    : `Obiettivo di ${target} superato di ${dist}.`;
 }
 
 export type DayState = 'empty' | 'under' | 'ok' | 'over';

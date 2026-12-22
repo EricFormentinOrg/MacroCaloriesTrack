@@ -80,6 +80,26 @@ export function sum(list: ReadonlyArray<Nutrients>): Nutrients {
   return out;
 }
 
+export type OptionalKey = 'fiber' | 'sugars' | 'satFat' | 'salt';
+
+/** Totale di un nutriente facoltativo e numero di voci che non lo riportano: con anche una sola, è un minimo. */
+export interface PartialTotal {
+  value?: number;
+  missing: number;
+}
+
+export function partialTotal(list: ReadonlyArray<Nutrients>, key: OptionalKey): PartialTotal {
+  let value: number | undefined;
+  let missing = 0;
+  for (const n of list) {
+    // Gli zuccheri fanno parte dei carboidrati e i saturi dei grassi: se il totale è zero, il dato si sa.
+    const known = n[key] ?? ((key === 'sugars' && n.carbs === 0) || (key === 'satFat' && n.fat === 0) ? 0 : undefined);
+    if (known === undefined) missing++;
+    else value = (value ?? 0) + known;
+  }
+  return { ...(value !== undefined ? { value } : {}), missing };
+}
+
 export const entryNutrients = (e: Pick<Entry, 'per100' | 'qty'>): Nutrients => scale(e.per100, e.qty);
 
 /** Energia attesa dai macronutrienti (fattori UE: 4/4/9, fibre 2 kcal/g). */

@@ -5,8 +5,8 @@ import { MEALS, estimateLabel } from '../model.js';
 import type { Entry, Meal, Nutrients, Profile, Targets, Weight } from '../model.js';
 import { refresh } from '../nav.js';
 import { recipeServing } from '../recipe.js';
-import { computePlan, entryNutrients, sum } from '../nutrition.js';
-import type { Plan } from '../nutrition.js';
+import { computePlan, entryNutrients, partialTotal, sum } from '../nutrition.js';
+import type { OptionalKey, Plan } from '../nutrition.js';
 import * as repo from '../repo.js';
 import { dailyTotals, dayState, sortedWeights, weekDates, weightAt } from '../stats.js';
 import { ICONS, h, icon, toast } from '../ui.js';
@@ -47,7 +47,7 @@ export async function diaryView(date: string): Promise<HTMLElement> {
       ? 'Puoi già pianificare questo giorno: tocca Aggiungi su un pasto, oppure copia un giorno passato.'
       : 'Tocca Aggiungi su un pasto per registrare cosa hai mangiato.'),
     ...meals.map((m) => mealSection(date, m)),
-    entries.length ? extra(totals) : null,
+    entries.length ? extra(entries) : null,
     entries.length
       ? h('button', { type: 'button', class: 'btn btn-quiet btn-inline copy-day', onClick: () => void openCopySheet({ entries, from: date }) }, icon(ICONS.copy), 'Copia il giorno')
       : null,
@@ -252,15 +252,19 @@ async function editEntry(e: Entry): Promise<void> {
   toast('Voce salvata');
 }
 
-function extra(totals: Nutrients): HTMLElement {
-  const rows: Array<[string, number | undefined]> = [
-    ['Fibre', totals.fiber],
-    ['Zuccheri', totals.sugars],
-    ['Grassi saturi', totals.satFat],
-    ['Sale', totals.salt],
-  ];
+const EXTRA: ReadonlyArray<[string, OptionalKey]> = [['Fibre', 'fiber'], ['Zuccheri', 'sugars'], ['Grassi saturi', 'satFat'], ['Sale', 'salt']];
+
+/** Nutrienti facoltativi: se qualche voce non li riporta la somma è un minimo, e si dice quante voci mancano. */
+function extra(entries: Entry[]): HTMLElement {
+  const list = entries.map(entryNutrients);
+  const rows = EXTRA.map(([label, key]) => ({ label, ...partialTotal(list, key) }));
+  const text = (r: { value?: number; missing: number }): string =>
+    r.value === undefined ? 'non indicato'
+      : !r.missing ? `${fmtG(r.value)} g`
+        : `almeno ${fmtG(r.value)} g (${r.missing === 1 ? '1 voce' : `${r.missing} voci`} senza dato)`;
   return h('details', { class: 'extra' },
     h('summary', null, 'Altri valori del giorno'),
-    h('dl', null, ...rows.flatMap(([l, v]) => [h('dt', null, l), h('dd', null, v === undefined ? 'non indicato' : `${fmtG(v)} g`)])),
+    h('dl', null, ...rows.flatMap((r) => [h('dt', null, r.label), h('dd', null, text(r))])),
+    rows.some((r) => r.missing) ? h('p', { class: 'muted extra-note' }, 'Fibre, zuccheri, saturi e sale sono facoltativi: dove mancano, il totale vero è uguale o più alto.') : null,
   );
 }

@@ -1,4 +1,5 @@
 import { isISODate, todayISO } from './dates.js';
+import { onDayChange } from './dayWatch.js';
 import { isMeal } from './model.js';
 import { setRefresher } from './nav.js';
 import { h } from './ui.js';
@@ -75,9 +76,24 @@ async function render(keepScroll: boolean): Promise<void> {
   }
 }
 
+/**
+ * Nuovo giorno: il diario fermo su "oggi" passa al giorno nuovo, gli altri giorni e l'andamento si ridisegnano
+ * ("Ieri" non è più ieri). Le viste in cui si scrive non si toccano: Aggiungi mostra un avviso (add.ts).
+ */
+function dayChanged(before: string): void {
+  const [head, a] = location.hash.replace(/^#\/?/, '').split('/');
+  if (head === 'diario' && a === before) {
+    history.replaceState(null, '', '#/');
+    void render(false);
+  } else if (!head || head === 'diario' || head === 'andamento') {
+    void render(!!head);
+  }
+}
+
 export function startRouter(root: HTMLElement): void {
   main = root;
   window.addEventListener('hashchange', () => void render(false));
   setRefresher(() => void render(true));
+  onDayChange((_today, before) => dayChanged(before));
   void render(false);
 }

@@ -5,7 +5,7 @@ import type { Nutrients, Profile, Weight } from '../model.js';
 import { refresh } from '../nav.js';
 import { computePlan } from '../nutrition.js';
 import * as repo from '../repo.js';
-import { dailyTotals, niceScale, rangeDates, sortedWeights, weeklySummary, weightAt, weightTrend } from '../stats.js';
+import { dailyTotals, niceScale, rangeDates, sortedWeights, targetGapText, weeklySummary, weightAt, weightTrend } from '../stats.js';
 import type { Point } from '../stats.js';
 import { h, segmented, svg } from '../ui.js';
 import { openWeightSheet } from './sheets.js';
@@ -76,10 +76,7 @@ function weightSection(sorted: Weight[], from: string, today: string, profile: P
     parts.push(h('p', { class: 'trend-sub' }, 'Con pesate su almeno una settimana qui compare la variazione, calcolata sulla media mobile.'));
   }
   if (profile?.targetKg !== undefined) {
-    const gap = last.kg - profile.targetKg;
-    parts.push(h('p', { class: 'trend-sub' }, Math.abs(gap) < 0.05
-      ? `Obiettivo di ${fmt1(profile.targetKg)} kg raggiunto.`
-      : `Obiettivo ${fmt1(profile.targetKg)} kg: ${gap > 0 ? 'mancano' : 'sopra di'} ${fmt1(Math.abs(gap))} kg.`));
+    parts.push(h('p', { class: 'trend-sub' }, targetGapText(last.kg, profile.targetKg, profile.goal)));
   }
   return h('section', { class: 'section trend-block' },
     h('h2', null, 'Peso'),

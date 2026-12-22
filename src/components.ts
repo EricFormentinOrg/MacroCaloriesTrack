@@ -1,4 +1,5 @@
 import { fmtG, fmtInt } from './format.js';
+import { isBarcode, sameBarcode } from './off.js';
 import type { Food, Nutrients, Unit } from './model.js';
 import { matchesAll, norm } from './search.js';
 import { h } from './ui.js';
@@ -14,8 +15,12 @@ export function macroMini(n: Nutrients): HTMLElement {
 }
 
 export function matchesFood(f: Food, toks: ReadonlyArray<string>): boolean {
+  if (toks.length === 1 && isBarcode(toks[0]) && hasBarcode(f, toks[0])) return true;
   return matchesAll(norm(`${f.name} ${f.brand ?? ''}`), toks);
 }
+
+const hasBarcode = (f: Food, code: string): boolean =>
+  (!!f.barcode && sameBarcode(f.barcode, code)) || (f.source === 'off' && !!f.sourceId && sameBarcode(f.sourceId, code));
 
 export interface FavToggle {
   on: boolean;

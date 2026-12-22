@@ -325,7 +325,10 @@ a { color: var(--accent); }
 .extra { margin-top: 30px; color: var(--ink-2); }
 .extra summary { cursor: pointer; padding: 8px 0; font-weight: 500; }
 .extra dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 6px 0 0; }
-.extra dd { margin: 0; color: var(--ink); }
+.extra dd { margin: 0; color: var(--ink); text-align: right; }
+.extra-note { font-size: .8125rem; margin-top: 8px; }
+.day-notice { margin-bottom: 14px; }
+.off-saved { margin-top: 12px; }
 
 /* ---- Testate delle viste */
 

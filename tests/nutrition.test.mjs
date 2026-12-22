@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ageOn, addDays, isISODate } from '../dist/js/dates.js';
 import { parseDecimal } from '../dist/js/format.js';
-import { bmr, checkFood, computePlan, scale, sum } from '../dist/js/nutrition.js';
+import { bmr, checkFood, computePlan, partialTotal, scale, sum } from '../dist/js/nutrition.js';
 
 const profile = (over = {}) => ({
   id: 'profile', updatedAt: 0, sex: 'm', birthDate: '1991-01-01', heightCm: 180,
@@ -56,6 +56,16 @@ test('scala e somma, facoltativi assenti restano undefined', () => {
   const s = sum([n, { kcal: 10, protein: 1, carbs: 1, fat: 1, fiber: 2 }]);
   assert.ok(Math.abs(s.kcal - 110.3) < 1e-9);
   assert.equal(s.fiber, 2);
+});
+
+test('nutrienti facoltativi: valore minimo quando qualche voce non li riporta', () => {
+  const n = (o) => ({ kcal: 100, fat: 2, carbs: 10, protein: 5, ...o });
+  assert.deepEqual(partialTotal([n({ fiber: 3 }), n({ fiber: 2 })], 'fiber'), { value: 5, missing: 0 });
+  assert.deepEqual(partialTotal([n({ fiber: 3 }), n(), n()], 'fiber'), { value: 3, missing: 2 });
+  assert.deepEqual(partialTotal([n(), n()], 'salt'), { missing: 2 }, 'nessun dato: niente numero');
+  assert.deepEqual(partialTotal([n({ sugars: 4 }), n({ carbs: 0 })], 'sugars'), { value: 4, missing: 0 }, 'senza carboidrati gli zuccheri sono zero');
+  assert.deepEqual(partialTotal([n({ fat: 0 })], 'satFat'), { value: 0, missing: 0 });
+  assert.deepEqual(partialTotal([n({ fat: 0, carbs: 0 })], 'fiber'), { missing: 1 }, 'le fibre non sono nei carboidrati');
 });
 
 test('controlli di plausibilità', () => {

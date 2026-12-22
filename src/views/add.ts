@@ -3,6 +3,7 @@ import type { Catalog, CatalogItem } from '../catalog.js';
 import { foodRow, itemRow, matchesFood, per100Label } from '../components.js';
 import type { FavToggle } from '../components.js';
 import { addDays, dayTitle, longDate } from '../dates.js';
+import { onDayChange } from '../dayWatch.js';
 import { fmtInt, fmtQty } from '../format.js';
 import { HISTORY_DAYS, estimateIdPrefix, mealHistory } from '../mealHistory.js';
 import type { FoodHabit, PastMeal } from '../mealHistory.js';
@@ -205,8 +206,12 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     if (off.status === 'idle' || off.query !== q) return group('off', 'Open Food Facts', cta, hint);
     if (off.status === 'loading') return group('off', 'Open Food Facts', h('p', { class: 'empty', role: 'status' }, 'Ricerca in corso…'));
     if (off.status === 'error') return group('off', 'Open Food Facts', h('p', { class: 'form-error', role: 'alert' }, off.message), cta);
-    const mine = new Set(foods.filter((f) => f.source === 'off').map((f) => f.sourceId));
-    const fresh = off.products.filter((p) => !mine.has(p.code));
+    const products = off.products;
+    const saved = foods.filter((f) => f.source === 'off' && products.some((p) => p.code === f.sourceId));
+    const mine = new Set(saved.map((f) => f.sourceId));
+    const fresh = products.filter((p) => !mine.has(p.code));
+    // Già salvati ma non trovati qui sopra (es. rinominati): senza la riga non si potrebbero scegliere.
+    const hidden = saved.filter((f) => !matchesFood(f, toks));
     const ranked = barcode ? fresh : [...fresh].sort((a, b) => rank(b.name, toks) - rank(a.name, toks));
     const more = off.count > off.products.length ? ` Mostrati i primi ${fmtInt(off.products.length)} di ${fmtInt(off.count)}: aggiungi parole per restringere.` : '';
     return group('off', 'Open Food Facts',
@@ -214,7 +219,9 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
       off.alt ? h('p', { class: 'muted off-alt' }, 'La ricerca principale di Open Food Facts non risponde: risultati dal loro motore di ricerca alternativo. I valori arrivano quando scegli un prodotto.') : null,
       ranked.length
         ? list(ranked.map(offRow))
-        : h('p', { class: 'empty' }, off.products.length ? 'I prodotti trovati sono già tra i tuoi alimenti.' : 'Nessun prodotto trovato.'),
+        : products.length ? null : h('p', { class: 'empty' }, 'Nessun prodotto trovato.'),
+      saved.length ? h('p', { class: 'muted off-saved' }, hidden.length ? 'Già tra i tuoi alimenti:' : 'I prodotti già tra i tuoi alimenti sono qui sopra.') : null,
+      hidden.length ? mineList(hidden) : null,
       ...(more ? [h('p', { class: 'muted' }, more.trim())] : []),
     );
   }
@@ -463,12 +470,32 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     if (f) setTimeout(() => void pickFood(f), 0);
   }
 
-  return h('div', { class: 'view add' },
+  // App rimasta aperta oltre la mezzanotte: il giorno di arrivo non cambia da solo (chi finisce di registrare la
+  // cena vuole ieri), ma va detto quale è.
+  const dayLabel = () => (dayTitle(date) === 'Oggi' ? 'Oggi' : longDate(date));
+  const day = h('p', { class: 'muted' }, dayLabel());
+  const dayNotice = h('p', { class: 'warn day-notice', role: 'status', hidden: true });
+  const stopWatch = onDayChange((today, before) => {
+    if (!view.isConnected) {
+      stopWatch();
+      return;
+    }
+    day.textContent = dayLabel();
+    if (date !== before) return;
+    dayNotice.replaceChildren(
+      `È iniziato un nuovo giorno: stai aggiungendo a ${when(date)}. `,
+      h('a', { href: `#/aggiungi/${today}/${meal}` }, 'Passa a oggi'),
+    );
+    dayNotice.hidden = false;
+  });
+
+  const view = h('div', { class: 'view add' },
     h('header', { class: 'view-head' },
       h('a', { class: 'back', href: `#/diario/${date}` }, '‹ Diario'),
       h('h1', null, `Aggiungi a ${mealLabel(meal)}`),
-      h('p', { class: 'muted' }, dayTitle(date) === 'Oggi' ? 'Oggi' : longDate(date)),
+      day,
     ),
+    dayNotice,
     h('div', { class: 'search-row' },
       search,
       h('div', { class: 'add-actions' },
@@ -480,4 +507,5 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     ),
     results,
   );
+  return view;
 }

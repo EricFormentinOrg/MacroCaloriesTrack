@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RateLimiter, isBarcode, offFood, parseOffProduct, parseProductResponse, parseSearchResponse, productUrl, reviewNotes, searchUrl, userAgent, parseSalResponse, salQuery, salSearchUrl } from '../dist/js/off.js';
+import { RateLimiter, isBarcode, offFood, parseOffProduct, parseProductResponse, parseSearchResponse, productUrl, reviewNotes, searchUrl, userAgent, parseSalResponse, salQuery, salSearchUrl, sameBarcode } from '../dist/js/off.js';
 
 // Prodotti sintetici con la struttura delle risposte reali (campi verificati su world.openfoodfacts.org).
 const pasta = {
@@ -80,6 +80,8 @@ test('URL e User-Agent', () => {
   assert.equal(isBarcode('8076800195057'), true);
   assert.equal(isBarcode('1234567'), false);
   assert.equal(isBarcode('80768001950a7'), false);
+  assert.equal(sameBarcode('0123456789012', '123456789012'), true, 'UPC a 12 cifre ed EAN-13');
+  assert.equal(sameBarcode('8076800195057', '8076800195058'), false);
   assert.match(productUrl('8076800195057'), /^https:\/\/world\.openfoodfacts\.org\/api\/v2\/product\/8076800195057\.json\?fields=/);
   assert.throws(() => productUrl('../../etc'));
   const u = new URL(searchUrl('  latte & miele #1 '));

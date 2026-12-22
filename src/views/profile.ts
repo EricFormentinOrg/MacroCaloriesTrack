@@ -152,7 +152,8 @@ export async function profileView(): Promise<HTMLElement> {
       return;
     }
     await repo.saveProfile(draft);
-    if (!w || w.kg !== kg) await repo.setWeight(today, kg);
+    // Data del salvataggio, non dell'apertura: la vista può restare aperta oltre la mezzanotte.
+    if (!w || w.kg !== kg) await repo.setWeight(todayISO(), kg);
     toast('Profilo salvato');
   }
 
