@@ -30,7 +30,7 @@ npx playwright install chromium
 npm run build && npm run e2e
 ```
 
-Il test percorre l'intero flusso in Chromium con viewport da iPhone e fallisce su qualunque errore JavaScript o violazione della CSP. Le schermate finiscono in `tests/e2e/screens/`. Lo stesso test gira anche in GitHub Actions prima di ogni pubblicazione.
+`tests/e2e/flow.e2e.mjs` percorre l'intero flusso in Chromium con viewport da iPhone; `tests/e2e/cases.e2e.mjs` prova casi isolati, ognuno da un database vuoto (`node tests/e2e/cases.e2e.mjs sync` lancia solo quelli con "sync" nel nome). Entrambi falliscono su qualunque errore JavaScript o violazione della CSP. Le schermate finiscono in `tests/e2e/screens/`. Gli stessi test girano anche in GitHub Actions prima di ogni pubblicazione.
 
 ## Pubblicazione su GitHub Pages
 
@@ -46,6 +46,10 @@ Il test percorre l'intero flusso in Chromium con viewport da iPhone e fallisce s
 3. Apri l'app dall'icona. Da Safari, senza installazione, iOS può cancellare i dati dopo giorni di inattività.
 4. In **Impostazioni** dell'app controlla che l'archiviazione risulti persistente.
 
+## Obiettivo giornaliero
+
+Si calcola in **Profilo** da peso, età, altezza, attività e obiettivo, oppure si imposta a mano. Se lo cambi vale da oggi: i giorni passati, nel diario e in Andamento, restano confrontati con l'obiettivo e il peso di allora.
+
 ## Backup
 
 **Impostazioni → Esporta backup** produce un file JSON con tutti i dati in chiaro. Su iPhone si apre il foglio di condivisione, da cui puoi salvare in File o in Dropbox. **Importa backup** mostra cosa contiene il file e ti fa scegliere:
@@ -53,7 +57,7 @@ Il test percorre l'intero flusso in Chromium con viewport da iPhone e fallisce s
 - **Unisci**: tiene la versione più recente di ogni record.
 - **Sostituisci**: cancella i dati del dispositivo e li sostituisce con quelli del file.
 
-Finché la sincronizzazione non è pronta, il backup è l'unico modo per non perdere dati se cambi dispositivo.
+Senza la sincronizzazione con Dropbox, il backup è l'unico modo per non perdere dati se cambi dispositivo.
 
 ## Sicurezza
 
@@ -116,7 +120,7 @@ Su ogni dispositivo si ripete il passo 5 con la stessa App key. Token e App key 
 - **Primo dispositivo**: dopo il collegamento l'app chiede di creare una passphrase. Se la dimentichi, i dati su Dropbox non si recuperano: conservala in un gestore di password.
 - **Altri dispositivi**: stessa App key, stesso Dropbox, stessa passphrase. I dati del dispositivo e quelli su Dropbox vengono uniti.
 - Le modifiche partono da sole pochi secondi dopo, all'apertura dell'app e al ritorno della connessione; offline l'app funziona e recupera al primo collegamento. In **Impostazioni** c'è lo stato e "Sincronizza ora".
-- Nella cartella `Apps/<nome>` trovi `meta.json` (salt e valore di controllo, in chiaro), `profile.enc`, `foods.enc`, `weights.enc` e `diary/AAAA-MM.enc`: non modificarli a mano.
+- Nella cartella `Apps/<nome>` trovi `meta.json` (salt e valore di controllo, in chiaro), `profile.enc`, `foods.enc`, `weights.enc`, `recipes.enc`, `routines.enc`, `goals.enc` (gli obiettivi passati) e `diary/AAAA-MM.enc`: non modificarli a mano. Se un file contiene dati non validi l'app lo salta, lo segnala in **Impostazioni** e sincronizza gli altri.
 
 ## Aggiornare la banca dati degli alimenti
 

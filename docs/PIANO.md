@@ -1,6 +1,6 @@
 # MacroCaloriesTrack: piano di implementazione
 
-Ultimo aggiornamento: 29 novembre 2026.
+Ultimo aggiornamento: 22 dicembre 2026.
 
 ## Obiettivo
 
@@ -16,7 +16,7 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
 | Stack | TypeScript strict, nessuna dipendenza a runtime, IndexedDB nativo, DOM nativo | Superficie d'attacco minima. TypeScript è solo strumento di sviluppo. Sostituisce Vite, Preact e Dexie del piano iniziale. |
 | Fonte dei dati | IndexedDB sul dispositivo; Dropbox come replica cifrata | L'app funziona offline; Dropbox non vede mai dati in chiaro. |
 | Storico | Ogni voce di diario copia i valori dell'alimento | Modificare o eliminare un alimento non altera i giorni passati. |
-| Obiettivo dei giorni passati | Calcolato col peso valido in quel giorno | Lo storico non cambia quando il peso scende. |
+| Obiettivo dei giorni passati | Calcolato col peso e, dal 22 dicembre 2026, con le impostazioni valide in quel giorno | Lo storico non cambia quando il peso scende o quando cambi obiettivo. |
 | Alimenti generici | Banca dati svizzera dei valori nutritivi (USAV), versione italiana | Uso esplicitamente consentito anche in app di diario alimentare, con indicazione della fonte; nomi già in italiano; tutti gli 8 valori dell'etichetta UE. CREA scartato per licenza non chiara. |
 | Alimenti esterni | Copiati tra gli alimenti personali al primo uso (`source`, `sourceId`) | Lo storico e le modifiche non dipendono dalla fonte; nessun doppione. |
 | Origine web | Organizzazione GitHub dedicata `EricFormentinOrg`: app su https://ericformentinorg.github.io/MacroCaloriesTrack/, nessun altro sito nell'organizzazione | `formentineric.github.io` è condivisa con altri due siti Pages, uno con script da CDN: stessa origine = accesso a IndexedDB, chiave e token. Decisa il 12 novembre 2026, prima della Fase 3. |
@@ -38,7 +38,7 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
 - **Sincronizzazione** (Fase 3): OAuth PKCE con refresh token, permesso limitato alla cartella dell'app. File remoti:
   - `meta.json`: salt, parametri della derivazione e valore di controllo, in chiaro.
   - `profile.enc`, `foods.enc`, `weights.enc`;
-  - `recipes.enc`, `routines.enc` (dal 29 novembre 2026; le versioni precedenti ignorano i file che non conoscono).
+  - `recipes.enc`, `routines.enc` (dal 29 novembre 2026) e `goals.enc` (obiettivi passati, dal 22 dicembre 2026); le versioni precedenti ignorano i file che non conoscono.
   - `diary/AAAA-MM.enc`: un file per mese.
 
   Il merge per record (`src/merge.ts`, già pronto) usa `id`, `updatedAt` e i tombstone per le cancellazioni. Ogni upload è condizionato alla revisione del file remoto; se fallisce, l'app scarica, unisce e riprova.
@@ -55,6 +55,7 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
   - obiettivo (perdere, mantenere, aumentare), ritmo in kg a settimana, peso obiettivo;
   - proteine in g/kg (predefinito 1,8) e grassi in % delle calorie (predefinito 25);
   - obiettivi impostati a mano, in alternativa al calcolo.
+- **PastGoal**: obiettivo sostituito da un altro, con la data del cambio (id uguale alla data): attività, obiettivo, ritmo, proteine per kg, % di grassi, obiettivi a mano. Vale per i giorni prima di quella data.
 - Nutrienti nell'ordine dell'etichetta UE (Reg. 1169/2011): energia, grassi, di cui saturi, carboidrati, di cui zuccheri, fibre, proteine, sale.
 
 ## Fasi
@@ -152,6 +153,17 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
   - Non c'è Open Food Facts nella scelta degli ingredienti: un prodotto confezionato va prima aggiunto da Aggiungi o da Alimenti.
   - Da verificare su iPhone: uso reale degli editor con la tastiera aperta.
 - [x] Suggerimenti dallo stesso pasto (04/12/2026, dettagli scelti da Eric): in Aggiungi, dopo le routine, "Mangiati a pranzo di recente" (alimenti e ricette dello stesso pasto nei 14 giorni prima della data, prima quelli mangiati in più giorni, con l'ultima quantità a quel pasto nel foglio) e "Pranzi dei giorni scorsi" (pasti interi con almeno due voci, combinazioni uguali mostrate una volta, "Aggiungi tutto" con "Annulla"). Comprese le stime da foto o da descrizione, raggruppate per nome e riaggiunte con gli stessi valori. Anche nella ricerca i suggerimenti che corrispondono vanno in cima, senza doppioni. Calcoli in `src/mealHistory.ts` (puro, testato). Complementari alle routine: queste si salvano a mano, i suggerimenti vengono dallo storico.
+- [x] Correzioni dopo l'analisi del 22/12/2026 (difetti riprodotti prima di correggerli, un test per ciascuno):
+  - **Quantità sotto 0,05 g**: venivano salvate come 0 e l'app rifiutava poi il proprio backup e il file sincronizzato. Ora minimo 0,01, due decimali sotto 1; chi legge accetta gli zeri già salvati; ogni record è controllato con le regole del backup prima di essere scritto (`assertValid`), e un salvataggio rifiutato si vede.
+  - **Sincronizzazione**: tempo massimo su ogni richiesta a Dropbox, corpo compreso (`src/http.ts`: 30 s, 120 s per i contenuti); una modifica fatta durante un giro ne fa partire un altro; un file con dati non validi viene saltato e segnalato, gli altri si sincronizzano.
+  - **Stima AI**: la banca dati è abbinata solo se il nome dice la stessa cosa ("carote" finiva su "Torta di carote") ed è predefinita solo se l'energia è entro il 20% (o 15 kcal) dalla stima. Le soglie sono scelte da me su un centinaio di nomi tipici, non misurate su foto vere.
+  - **Cambio di giorno** con l'app aperta (`src/dayWatch.ts`), **codice a barre** di un prodotto già salvato, **testo dell'obiettivo** in Andamento quando si vuole aumentare, **fibre, zuccheri, saturi e sale** indicati come "almeno" se qualche voce non li riporta.
+  - **Ricerca** (`src/search.ts`): singolare e plurale, apostrofo curvo di iPhone, parole vuote, niente corrispondenze a metà parola, ordine che mette prima l'alimento cercato. `src/catalogNames.ts` aggiunge i nomi di uso comune in Italia alla banca dati svizzera. Su 147 alimenti comuni quelli senza risultati passano da 27 a 11, e gli 11 nella banca dati non ci sono (farro, orata, branzino, yogurt greco, grana padano, stracchino, spritz, passata, pecorino, proteine in polvere): nessun sostituto, avrebbe valori diversi.
+- [x] Storico degli obiettivi (22/12/2026, modifica al modello dati approvata da Eric): prima un cambio di obiettivo riscriveva il giudizio su tutti i giorni passati.
+  - Si salva l'obiettivo **che finisce**, non quello che inizia: quello in corso resta nel profilo, quindi nessuna migrazione e le versioni precedenti dell'app leggono il profilo come prima. Per un giorno vale il record con la data di cambio più vicina dopo quel giorno, altrimenti il profilo (`src/goals.ts`, puro, testato).
+  - Un record al giorno: il primo cambio della giornata conserva l'obiettivo valido fino a ieri, i successivi non aggiungono niente. Sesso, data di nascita e altezza non sono storicizzati: una correzione vale per tutti i giorni.
+  - Store IndexedDB `goals` (database versione 4), `goals.enc` su Dropbox, `goals` facoltativo nel backup. Verificato che la versione pubblicata prima di questa legge il backup nuovo e ignora sia il campo sia il file.
+  - Limiti: i cambi fatti prima di questa versione, o da un dispositivo non aggiornato, non sono registrati. Due cambi in giorni diversi su due dispositivi non ancora sincronizzati possono attribuire ai giorni in mezzo l'obiettivo sbagliato.
 - [ ] Lettura del codice a barre con Open Food Facts: per i confezionati è più affidabile dell'OCR.
 
 ## Limiti da accettare
@@ -188,6 +200,7 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
 - **Foto del piatto con una chiave Gemini reale**: formato della richiesta e della risposta verificati il 26/11/2026 (con Flash-Lite). Restano da verificare: qualità delle stime su piatti veri, tempi di 3.8 Flash quando non è sovraccarico (se superano 50 s il ripiego scatta senza motivo), costo per foto (il conteggio dei token di un'immagine non è verificato). Su Safari iOS: apertura della foto con l'orientamento corretto (c'è una seconda strada se `createImageBitmap` non basta) e il ripiego dopo una richiesta appesa.
 
 - **Su iPhone reale**, perché non testabile in Chromium headless:
+  - il passaggio al giorno nuovo riaprendo l'app dopo la notte (in Chromium provato con l'orologio simulato);
   - il foglio della quantità sopra la tastiera (c'è una correzione basata su `visualViewport`);
   - l'export dal foglio di condivisione;
   - il selettore della data toccando il titolo;
