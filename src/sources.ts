@@ -2,6 +2,7 @@
 import { CATALOG_URL, parseCatalog } from './catalog.js';
 import type { Catalog } from './catalog.js';
 import * as db from './db.js';
+import { TimeoutError, fetchWithin } from './http.js';
 import { OFF_PRODUCT_LIMIT, OFF_SEARCH_LIMIT, RateLimiter, parseProductResponse, parseSalResponse, parseSearchResponse, productUrl, salQuery, salSearchUrl, searchUrl, userAgent } from './off.js';
 import type { OffProduct } from './off.js';
 import { norm } from './search.js';
@@ -59,22 +60,17 @@ async function getJson(url: string, limiter: RateLimiter): Promise<unknown> {
   if (!navigator.onLine) throw new OffError('Sei offline: Open Food Facts non è raggiungibile.');
   const wait = limiter.take();
   if (wait > 0) throw new OffError(`Troppe richieste a Open Food Facts: riprova tra ${Math.ceil(wait / 1000)} secondi.`);
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 12_000);
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await fetchWithin(url, {
       // User-Agent non è impostabile da fetch nei browser: il server accetta X-User-Agent.
       headers: { 'X-User-Agent': userAgent(VERSION, `${location.origin}${location.pathname}`) },
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
-      signal: ctl.signal,
-    });
-  } catch {
+    }, 12_000);
+  } catch (e) {
     // Il 503 di OFF arriva senza header CORS: per il browser è indistinguibile da un errore di rete.
-    throw new OffError(ctl.signal.aborted ? 'Open Food Facts non risponde: riprova più tardi.' : `Nessuna risposta utilizzabile da Open Food Facts. ${UNAVAILABLE}`, true);
-  } finally {
-    clearTimeout(timer);
+    throw new OffError(e instanceof TimeoutError ? 'Open Food Facts non risponde: riprova più tardi.' : `Nessuna risposta utilizzabile da Open Food Facts. ${UNAVAILABLE}`, true);
   }
   if (res.status === 429 || res.status >= 500) throw new OffError(UNAVAILABLE, true);
   if (!res.ok) throw new OffError(`Open Food Facts ha risposto con un errore (${res.status}).`);

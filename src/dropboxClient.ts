@@ -7,6 +7,7 @@ import {
   parseTokenResponse, pkcePair, refreshRequestBody, tokenRequestBody,
 } from './dropbox.js';
 import type { ErrorKind, FileMeta } from './dropbox.js';
+import { TimeoutError, fetchWithin } from './http.js';
 
 export class DropboxError extends Error {
   constructor(message: string, readonly kind: ErrorKind | 'offline' | 'not_connected' = 'other') {
@@ -51,11 +52,17 @@ export async function pendingLoginUrl(): Promise<string | undefined> {
   return p ? authorizeUrl(p.appKey, p.challenge) : undefined;
 }
 
+/** Attesa massima per richiesta: più lunga per i file, che su una rete mobile lenta possono impiegare tempo. */
+const RPC_TIMEOUT_MS = 30_000;
+const CONTENT_TIMEOUT_MS = 120_000;
+
 async function post(url: string, init: RequestInit): Promise<Response> {
   if (!navigator.onLine) throw new DropboxError('Sei offline: Dropbox non è raggiungibile.', 'offline');
   try {
-    return await fetch(url, { ...init, method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
-  } catch {
+    return await fetchWithin(url, { ...init, method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' },
+      url.startsWith(CONTENT_URL) ? CONTENT_TIMEOUT_MS : RPC_TIMEOUT_MS);
+  } catch (e) {
+    if (e instanceof TimeoutError) throw new DropboxError('Dropbox non ha risposto in tempo: riprova.', 'offline');
     throw new DropboxError('Connessione a Dropbox non riuscita.', 'offline');
   }
 }

@@ -3,7 +3,7 @@
 import * as db from './db.js';
 import type { SyncKeyRecord, SyncStateRecord } from './db.js';
 import { DropboxError, download, getAuth, isConnected, listFolder, upload } from './dropboxClient.js';
-import type { Entry, Profile, Recipe, Routine, SyncRecord } from './model.js';
+import type { Entry, Profile, Recipe, Routine } from './model.js';
 import { refresh } from './nav.js';
 import { ConflictError, META_PATH, createRemote, diaryPath, joinRemote, kindOf, parseMeta, syncOnce } from './sync.js';
 import type { Local, Remote } from './sync.js';
@@ -100,6 +100,8 @@ export interface SyncStatus {
   keyInMemoryOnly: boolean;
   lastSync?: number;
   lastError?: string;
+  /** Con lastError: il giro è finito e ha saltato solo i file con dati non validi. */
+  partial?: boolean;
 }
 
 let running = false;
@@ -120,6 +122,7 @@ export async function status(): Promise<SyncStatus> {
     keyInMemoryOnly: !!memoryKey && !stored,
     lastSync: st.lastSync,
     lastError: st.lastError,
+    partial: st.partial,
   };
 }
 
@@ -164,9 +167,32 @@ export async function disable(): Promise<void> {
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Un giro di sincronizzazione. Restituisce il numero di record ricevuti, o undefined se non è partito. */
-export async function syncNow(): Promise<number | undefined> {
-  if (running) return undefined;
+/** Viste di sola lettura: si possono ridisegnare all'arrivo dei dati. In Aggiungi, negli editor e nei moduli si cancellerebbe ciò che si sta scrivendo. */
+const READ_ONLY_VIEW = /^#?\/?(diario(\/.*)?|andamento|alimenti|ricette|routine)?$/;
+
+let current: Promise<number | undefined> | undefined;
+/** Richiesta arrivata a giro già partito: le modifiche fatte nel frattempo potrebbero esserne rimaste fuori. */
+let again = false;
+
+/**
+ * Un giro di sincronizzazione. Restituisce il numero di record ricevuti, o undefined se non è partito.
+ * Se ce n'è già uno in corso restituisce quello, e alla fine ne parte un altro.
+ */
+export function syncNow(): Promise<number | undefined> {
+  if (current) {
+    again = true;
+    return current;
+  }
+  current = runSync().finally(() => {
+    current = undefined;
+    if (!again) return;
+    again = false;
+    scheduleSync();
+  });
+  return current;
+}
+
+async function runSync(): Promise<number | undefined> {
   const key = await getKey();
   const auth = await getAuth();
   if (!key || !isConnected(auth)) return undefined;
@@ -176,17 +202,21 @@ export async function syncNow(): Promise<number | undefined> {
   const st = await getState();
   try {
     const r = await syncOnce(local, remote, key, { files: st.files });
-    await db.put('kv', { id: 'sync-state', files: r.state.files, lastSync: Date.now() });
+    if (r.errors.length) console.warn('File non sincronizzati', r.errors);
+    await db.put('kv', {
+      id: 'sync-state',
+      files: r.state.files,
+      lastSync: Date.now(),
+      ...(r.errors.length ? { lastError: r.errors.join('; '), partial: true } : {}),
+    });
     if (r.pulled) {
-      // Ridisegna solo le viste di sola lettura: in Aggiungi, editor o Impostazioni cancellerebbe ciò che si sta scrivendo.
-      // Solo viste di sola lettura: negli editor si cancellerebbe ciò che si sta scrivendo.
-      if (/^#?\/?(diario(\/.*)?|alimenti|ricette|routine)?$/.test(location.hash)) refresh();
+      if (READ_ONLY_VIEW.test(location.hash)) refresh();
       toast(r.pulled === 1 ? 'Arrivata 1 modifica da un altro dispositivo' : `Arrivate ${r.pulled} modifiche da altri dispositivi`);
     }
     return r.pulled;
   } catch (e) {
     console.warn('Sincronizzazione non riuscita', e);
-    await db.put('kv', { ...st, lastError: errorText(e) });
+    await db.put('kv', { id: 'sync-state', files: st.files, ...(st.lastSync ? { lastSync: st.lastSync } : {}), lastError: errorText(e) });
     throw e;
   } finally {
     running = false;

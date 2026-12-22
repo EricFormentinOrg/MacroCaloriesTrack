@@ -52,7 +52,7 @@ export async function dropboxSection(): Promise<HTMLElement> {
     syncLine.textContent = s.running
       ? 'Sincronizzazione in corso…'
       : s.lastError
-        ? `Ultimo tentativo non riuscito: ${s.lastError}`
+        ? `${s.partial ? 'Sincronizzato tutto tranne' : 'Ultimo tentativo non riuscito:'} ${s.lastError}`
         : when ? `Ultima sincronizzazione: ${when}.` : 'Non ancora sincronizzato.';
   }
   const unsubscribe = onSyncStatus(() => {
@@ -167,9 +167,16 @@ export async function dropboxSection(): Promise<HTMLElement> {
           class: 'btn btn-secondary',
           onClick: () => busy(now, async () => {
             status.textContent = 'Sincronizzazione in corso…';
-            const n = await syncNow();
-            status.textContent = n === undefined
-              ? 'Sincronizzazione non avviata: sei offline o ce n’è già una in corso.'
+            let n: number | undefined;
+            try {
+              n = await syncNow();
+            } catch (e) {
+              status.textContent = '';
+              throw e;
+            }
+            // Un file saltato è già descritto nella riga dello stato: qui non va detto "tutto aggiornato".
+            status.textContent = (await syncStatus()).partial ? '' : n === undefined
+              ? 'Sincronizzazione non avviata: sei offline.'
               : n ? `Sincronizzato: ${n === 1 ? 'arrivata 1 modifica' : `arrivate ${n} modifiche`} dagli altri dispositivi.` : 'Sincronizzato: tutto aggiornato.';
           }),
         }, 'Sincronizza ora');
