@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildBackup, countAlive, diaryCSV, parseBackup } from '../dist/js/backup.js';
+import { assertValid, buildBackup, countAlive, diaryCSV, parseBackup } from '../dist/js/backup.js';
 
 const food = { id: 'f1', updatedAt: 10, createdAt: 10, name: 'Yogurt greco 0%', brand: 'Fage', unit: 'g', source: 'custom',
   per100: { kcal: 54, fat: 0, carbs: 3, sugars: 3, protein: 10.3, salt: 0.1 }, servings: [{ label: 'vasetto', qty: 170 }] };
@@ -34,7 +34,7 @@ test('ricette e routine: validazione rigorosa', () => {
   assert.match(bad({ recipes: [{ ...recipe, servings: 0 }] }).error, /servings/);
   assert.match(bad({ recipes: [{ ...recipe, finalWeight: 0 }] }).error, /finalWeight/);
   assert.match(bad({ recipes: [{ ...recipe, instructions: 'x'.repeat(5001) }] }).error, /instructions/);
-  assert.match(bad({ recipes: [{ ...recipe, ingredients: [{ ...ref, qty: 0 }] }] }).error, /qty/);
+  assert.match(bad({ recipes: [{ ...recipe, ingredients: [{ ...ref, qty: -1 }] }] }).error, /qty.*\(“Yogurt con miele”\)/, 'il messaggio nomina il record');
   assert.match(bad({ recipes: [{ ...recipe, ingredients: [{ ...ref, per100: { kcal: 10 } }] }] }).error, /fat/);
   assert.match(bad({ routines: [{ ...routine, items: [{ ...ref }] }] }).error, /routine\[0\]: voce non valida/, 'tipo di voce mancante');
   assert.match(bad({ routines: [{ ...routine, items: new Array(51).fill({ kind: 'food', ...ref }) }] }).error, /alimenti non validi/);
@@ -44,6 +44,24 @@ test('ricette e routine: validazione rigorosa', () => {
   assert.equal('evil' in extra.data.recipes[0].ingredients[0], false);
   const tomb = parseBackup(JSON.stringify(buildBackup({ ...data, recipes: [{ ...recipe, deleted: true }] })));
   assert.equal(tomb.data.recipes[0].deleted, true, 'tombstone conservato');
+});
+
+test('backup con quantità azzerate dalle versioni precedenti: si importa', () => {
+  const b = buildBackup({ ...data, foods: [{ ...food, servings: [{ label: 'pizzico', qty: 0 }, ...food.servings] }],
+    recipes: [{ ...recipe, ingredients: [{ ...ref, qty: 0, serving: undefined }] }], routines: [{ ...routine, items: [{ kind: 'food', ...ref, qty: 0 }] }] });
+  const r = parseBackup(JSON.stringify(b));
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.recipes[0].ingredients[0].qty, 0);
+  assert.equal(r.data.routines[0].items[0].qty, 0);
+  assert.deepEqual(r.data.foods[0].servings, food.servings, 'porzione da zero tolta');
+});
+
+test('controllo prima di salvare: stesse regole della lettura', () => {
+  assertValid('foods', [food]);
+  assertValid('recipes', [recipe]);
+  assert.throws(() => assertValid('foods', [{ ...food, name: '' }]), /niente è stato salvato .*name/);
+  assert.throws(() => assertValid('entries', [entry, { ...entry, qty: NaN }]), /qty/);
+  assert.throws(() => assertValid('entries', [{ ...entry, serving: { label: 'x', qty: 1, count: 20000 } }]), /count/);
 });
 
 test('scarta i campi sconosciuti', () => {

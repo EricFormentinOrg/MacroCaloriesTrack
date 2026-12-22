@@ -1,7 +1,7 @@
 // Ricette: elenco ed editor. Una ricetta somma più alimenti; peso finale facoltativo, porzioni e preparazione.
 // I valori seguono gli alimenti correnti (recipe.ts); nel diario la voce copia i valori del momento.
 import { itemRow } from '../components.js';
-import { fmtG, fmtInt, parseDecimal, toInput } from '../format.js';
+import { fmtAmount, fmtG, fmtInt, parseDecimal, toInput } from '../format.js';
 import type { Food, FoodRef, Recipe } from '../model.js';
 import { refresh } from '../nav.js';
 import { LIMITS, makeLookup, per100Of, recipeAsFood, recipeServing, recipeWeight, refreshRef } from '../recipe.js';
@@ -40,8 +40,8 @@ export function recipeSub(r: Recipe, lookup: Lookup): string {
   const c = recipeAsFood(r, lookup);
   const s = recipeServing(r);
   return r.servings > 1
-    ? `${r.servings} porzioni da ${fmtG(s.qty)} g, ${fmtInt((c.per100.kcal * s.qty) / 100)} kcal l’una`
-    : `${fmtG(s.qty)} g, ${fmtInt((c.per100.kcal * s.qty) / 100)} kcal`;
+    ? `${r.servings} porzioni da ${fmtAmount(s.qty)} g, ${fmtInt((c.per100.kcal * s.qty) / 100)} kcal l’una`
+    : `${fmtAmount(s.qty)} g, ${fmtInt((c.per100.kcal * s.qty) / 100)} kcal`;
 }
 
 export async function recipesView(): Promise<HTMLElement> {
@@ -164,7 +164,7 @@ export async function recipeEditView(id: string): Promise<HTMLElement> {
     const n = name.value.trim();
     if (!n) errs.push('Scrivi il nome della ricetta.');
     if (!items.length) errs.push('Aggiungi almeno un ingrediente.');
-    if (rows.invalid()) errs.push(`Correggi le quantità segnate: da più di 0 a ${fmtInt(LIMITS.qty)}.`);
+    if (rows.invalid()) errs.push(`Correggi le quantità segnate: da 0,01 a ${fmtInt(LIMITS.qty)}.`);
     const w = readWeight();
     if (w === null) errs.push(`Il peso finale va da 1 a ${fmtInt(LIMITS.weight)} g, oppure lascialo vuoto.`);
     const s = readServings();

@@ -90,19 +90,24 @@ function unit(o: Obj): 'g' | 'ml' {
   return o.unit;
 }
 
+const MIN_SERVING = 0.001;
+
 function servings(v: unknown): Serving[] {
   if (v === undefined) return [];
   need(Array.isArray(v) && v.length <= 50, 'porzioni non valide');
-  return v.map((s) => {
+  return v.flatMap((s) => {
     need(isObj(s), 'porzione non valida');
-    return { label: reqStr(s, 'label', 60), qty: reqNum(s, 'qty', 0.001, 100000) };
+    const label = reqStr(s, 'label', 60);
+    const qty = reqNum(s, 'qty', 0, 100000);
+    // Fino al 22/12/2026 una porzione piccolissima poteva essere salvata come zero: inutilizzabile, si toglie.
+    return qty < MIN_SERVING ? [] : [{ label, qty }];
   });
 }
 
 function entryServing(v: unknown): EntryServing | undefined {
   if (v === undefined || v === null) return undefined;
   need(isObj(v), 'porzione non valida');
-  return { label: reqStr(v, 'label', 60), qty: reqNum(v, 'qty', 0.001, 100000), count: reqNum(v, 'count', 0, 10000) };
+  return { label: reqStr(v, 'label', 60), qty: reqNum(v, 'qty', MIN_SERVING, 100000), count: reqNum(v, 'count', 0, 10000) };
 }
 
 function food(o: unknown): Food {
@@ -156,14 +161,14 @@ function estimate(v: unknown): Estimate | undefined {
 
 function foodRef(o: unknown): FoodRef {
   need(isObj(o), 'voce non valida');
-  const qty = reqNum(o, 'qty', 0, LIMITS.qty);
-  need(qty > 0, 'campo “qty” fuori intervallo');
   return clean({
     refId: reqStr(o, 'refId', 100),
     name: reqStr(o, 'name', 200),
     brand: optStr(o, 'brand', 200),
     unit: unit(o),
-    qty,
+    // Zero compreso: fino al 22/12/2026 l'app salvava come 0 le quantità sotto 0,05 g. Rifiutarlo rendeva
+    // illeggibile il proprio backup; l'editor lo segnala e lo fa correggere.
+    qty: reqNum(o, 'qty', 0, LIMITS.qty),
     per100: nutrients(o.per100),
     serving: entryServing(o.serving),
   });
@@ -258,7 +263,8 @@ function list<T>(v: unknown, name: string, fn: (o: unknown) => T, errs: string[]
       out.push(fn(o));
     } catch (e) {
       if (!(e instanceof Invalid)) throw e;
-      errs.push(`${name}[${i}]: ${e.message}`);
+      const label = isObj(o) && typeof o.name === 'string' && o.name.trim() ? ` (“${o.name.trim().slice(0, 60)}”)` : '';
+      errs.push(`${name}[${i}]: ${e.message}${label}`);
     }
   });
   return out;
@@ -277,6 +283,21 @@ export function parseRecords(kind: RecordKind, v: unknown): SyncRecord[] {
   const out = list(v, kind, PARSERS[kind], errs);
   if (errs.length) throw new Error(`dati non validi: ${errs.slice(0, 3).join('; ')}`);
   return out;
+}
+
+/**
+ * Controllo prima di salvare, con le stesse regole della lettura: un record che l'app non saprebbe rileggere
+ * renderebbe inutilizzabili il backup e il file sincronizzato che lo contengono.
+ */
+export function assertValid<T extends SyncRecord>(kind: RecordKind, records: ReadonlyArray<T>): void {
+  for (const r of records) {
+    try {
+      PARSERS[kind](r);
+    } catch (e) {
+      if (!(e instanceof Invalid)) throw e;
+      throw new Error(`dati non validi, niente è stato salvato (${e.message})`);
+    }
+  }
 }
 
 export function parseBackup(text: string): ParseResult {

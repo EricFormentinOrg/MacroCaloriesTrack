@@ -13,6 +13,13 @@ function registerServiceWorker(): void {
   navigator.serviceWorker.register('./sw.js').catch((err: unknown) => console.warn('Service worker non registrato', err));
 }
 
+/** Un salvataggio non riuscito (dati non validi, spazio esaurito) deve vedersi: senza, il tocco sembrerebbe ignorato. */
+function reportFailures(): void {
+  window.addEventListener('unhandledrejection', (e) => {
+    toast(`Operazione non riuscita: ${e.reason instanceof Error ? e.reason.message : String(e.reason)}`);
+  });
+}
+
 async function main(): Promise<void> {
   const root = document.getElementById('main');
   if (!root) return;
@@ -24,6 +31,7 @@ async function main(): Promise<void> {
       `Il database locale non si apre: ${e instanceof Error ? e.message : String(e)}. In navigazione privata alcuni browser lo disattivano.`)));
     return;
   }
+  reportFailures();
   startRouter(root);
   registerServiceWorker();
   startAutoSync();

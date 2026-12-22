@@ -12,6 +12,7 @@
 // - i documenti hanno code, product_name(_it), brands come elenco (a volte con prefisso "xx:"), quantity,
 //   product_quantity_unit, ma i nutrienti solo di rado (13 risultati su 192 in 8 ricerche): i valori si prendono
 //   dalla scheda prodotto (/api/v2/product) quando l'utente sceglie il prodotto.
+import { MIN_QTY, roundQty } from './format.js';
 import type { Nutrients, NutrientKey, Serving, Unit } from './model.js';
 import { checkFood } from './nutrition.js';
 
@@ -145,7 +146,8 @@ export function parseOffProduct(v: unknown): OffProduct | undefined {
   const brand = typeof brandsRaw === 'string' ? text(brandsRaw.split(',')[0], 200) : undefined;
   const per100 = v.nutrition_data === 'off' ? {} : nutrients(v.nutriments);
   const complete = per100.kcal !== undefined && per100.fat !== undefined && per100.carbs !== undefined && per100.protein !== undefined;
-  const sq = num(v.serving_quantity, 5000);
+  // Una porzione che si arrotonda a zero non è utilizzabile.
+  const sq = roundQty(num(v.serving_quantity, 5000) ?? 0);
   const unit = unitOf(v);
   return {
     code,
@@ -154,7 +156,7 @@ export function parseOffProduct(v: unknown): OffProduct | undefined {
     unit,
     per100,
     complete,
-    ...(sq && sq > 0 ? { serving: { label: 'porzione', qty: r1(sq) } } : {}),
+    ...(sq >= MIN_QTY ? { serving: { label: 'porzione', qty: sq } } : {}),
   };
 }
 

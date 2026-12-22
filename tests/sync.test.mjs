@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encryptJSON } from '../dist/js/crypto.js';
+import { ContentError, pathLabel } from '../dist/js/sync.js';
 import {
   ConflictError, META_PATH, WrongPassphrase, createRemote, decodeFile, diaryPath, encodeFile, joinRemote, kindOf, parseMeta, syncOnce,
 } from '../dist/js/sync.js';
@@ -55,6 +56,10 @@ function memoryLocal() {
 
 const food = (id, name, t) => ({ id, name, unit: 'g', per100: { kcal: 100, fat: 1, carbs: 10, protein: 5 }, servings: [], source: 'custom', createdAt: t, updatedAt: t });
 const entry = (id, date, qty, t, extra = {}) => ({ id, date, meal: 'lunch', foodId: 'f1', name: 'Pasta', unit: 'g', qty, per100: { kcal: 350, fat: 2, carbs: 70, protein: 12 }, createdAt: t, updatedAt: t, ...extra });
+
+/** File cifrato con contenuto qualsiasi, anche non valido: come lo scriverebbe un'altra versione dell'app. */
+const rawFile = async (key, path, records) =>
+  new TextEncoder().encode(JSON.stringify(await encryptJSON(key, { app: 'MacroCaloriesTrack', format: 1, kind: kindOf(path), records }, path)));
 
 async function setupTwoDevices() {
   const remote = memoryRemote();
@@ -125,9 +130,66 @@ test('ricette e routine: file propri, cifrati, ignorati dalle versioni che non l
   assert.equal(sb.pulled, 2);
   assert.deepEqual(b.stores.recipes.get('r1'), a.stores.recipes.get('r1'));
   assert.equal(b.stores.routines.get('u1').items[0].kind, 'recipe');
-  // Una ricetta non valida rende rifiutato il file intero, come per gli altri dati.
-  const bad = await encodeFile(keyA, '/recipes.enc', [{ id: 'r2', name: 'Vuota', ingredients: [], servings: 1, createdAt: 1, updatedAt: 1 }]);
-  await assert.rejects(decodeFile(keyA, '/recipes.enc', bad), /ingredienti non validi/);
+  // Una ricetta non valida rende rifiutato il file intero, come per gli altri dati: in lettura e in scrittura.
+  const empty = { id: 'r2', name: 'Vuota', ingredients: [], servings: 1, createdAt: 1, updatedAt: 1 };
+  await assert.rejects(decodeFile(keyA, '/recipes.enc', await rawFile(keyA, '/recipes.enc', [empty])), /^Error: ricette: .*ingredienti non validi \(“Vuota”\)/);
+  await assert.rejects(encodeFile(keyA, '/recipes.enc', [empty]), ContentError, 'un record non valido non parte');
+});
+
+test('un file con dati non validi viene saltato, gli altri si sincronizzano', async () => {
+  assert.equal(pathLabel('/diary/2026-11.enc'), 'diario di novembre 2026');
+  assert.equal(pathLabel('/weights.enc'), 'pesate');
+  const { remote, a, b, keyA, keyB } = await setupTwoDevices();
+  const ref = { refId: 'f1', name: 'Pasta', unit: 'g', qty: 80, per100: { kcal: 350, fat: 2, carbs: 70, protein: 12 } };
+  const good = { id: 'r1', name: 'Buona', ingredients: [ref], servings: 1, createdAt: 1, updatedAt: 1 };
+  const weight = { id: '2026-11-12', date: '2026-11-12', kg: 80, updatedAt: 1 };
+  a.stores.foods.set('f1', food('f1', 'Pasta', 1));
+  a.stores.recipes.set('r1', good);
+  a.stores.weights.set(weight.id, weight);
+  await syncOnce(a, remote, keyA, { files: {} });
+
+  // Il file delle ricette su Dropbox contiene un record che questa versione non sa leggere.
+  const badBytes = await rawFile(keyA, '/recipes.enc', [{ ...good, servings: 0 }]);
+  remote.files.set('/recipes.enc', { rev: 'ffffffff1', data: badBytes });
+  b.stores.recipes.set('r9', { ...good, id: 'r9', name: 'Solo su B' });
+  b.stores.foods.set('f2', food('f2', 'Riso', 2));
+  let sb = await syncOnce(b, remote, keyB, { files: {} });
+  assert.equal(sb.errors.length, 1);
+  assert.match(sb.errors[0], /^ricette: .*servings.*“Buona”/);
+  assert.equal(b.stores.weights.get(weight.id).kg, 80, 'le pesate, dopo le ricette, arrivano lo stesso');
+  assert.deepEqual([...b.stores.foods.keys()].sort(), ['f1', 'f2']);
+  assert.equal(remote.files.get('/recipes.enc').data, badBytes, 'il file illeggibile non viene sovrascritto');
+  assert.deepEqual([...b.stores.recipes.keys()], ['r9'], 'e in locale non cambia niente');
+  assert.equal(sb.state.files['/recipes.enc'], undefined, 'si riprova al giro successivo');
+
+  // Il file torna leggibile: al giro dopo si recupera tutto.
+  remote.files.set('/recipes.enc', { rev: 'ffffffff2', data: await rawFile(keyA, '/recipes.enc', [good]) });
+  sb = await syncOnce(b, remote, keyB, sb.state);
+  assert.deepEqual(sb.errors, []);
+  assert.deepEqual([...b.stores.recipes.keys()].sort(), ['r1', 'r9']);
+
+  // Record non valido in locale: il suo file non parte, gli altri sì.
+  b.stores.recipes.set('r8', { ...good, id: 'r8', name: 'Rotta', servings: 0 });
+  b.stores.foods.set('f3', food('f3', 'Orzo', 3));
+  const before = remote.files.get('/recipes.enc').rev;
+  sb = await syncOnce(b, remote, keyB, sb.state);
+  assert.match(sb.errors[0], /“Rotta”/);
+  assert.equal(remote.files.get('/recipes.enc').rev, before);
+  assert.equal(sb.pushed, 1, 'gli alimenti partono');
+  // Un errore di rete invece ferma il giro.
+  remote.read = async () => { throw new Error('rete'); };
+  remote.files.set('/foods.enc', { rev: 'ffffffff3', data: remote.files.get('/foods.enc').data });
+  await assert.rejects(syncOnce(b, remote, keyB, sb.state), /rete/);
+});
+
+test('ingrediente con quantità zero salvato dalle versioni precedenti: si sincronizza', async () => {
+  const { remote, a, b, keyA, keyB } = await setupTwoDevices();
+  const ref = { refId: 'f1', name: 'Zafferano', unit: 'g', qty: 0, per100: { kcal: 310, fat: 6, carbs: 65, protein: 11 } };
+  a.stores.recipes.set('r1', { id: 'r1', name: 'Risotto', ingredients: [ref], servings: 1, createdAt: 1, updatedAt: 1 });
+  assert.deepEqual((await syncOnce(a, remote, keyA, { files: {} })).errors, []);
+  const sb = await syncOnce(b, remote, keyB, { files: {} });
+  assert.deepEqual(sb.errors, []);
+  assert.equal(b.stores.recipes.get('r1').ingredients[0].qty, 0);
 });
 
 test('modifiche offline sullo stesso mese: conflitto risolto senza perdite', async () => {

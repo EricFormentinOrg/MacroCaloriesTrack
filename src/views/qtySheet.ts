@@ -1,5 +1,5 @@
 import { macroMini } from '../components.js';
-import { fmtG, fmtInt, parseDecimal, round, toInput } from '../format.js';
+import { MIN_QTY, fmtAmount, fmtInt, parseDecimal, round, roundQty, toInput } from '../format.js';
 import { MEALS } from '../model.js';
 import type { EntryServing, Meal, Nutrients, Serving, Unit } from '../model.js';
 import { scale } from '../nutrition.js';
@@ -26,6 +26,8 @@ export interface QtyOptions {
 }
 
 export const MAX_QTY = 10000;
+/** Oltre, il numero di porzioni non è più un dato valido: resta la quantità in g o ml. */
+const MAX_COUNT = 10000;
 
 export function openQtySheet(o: QtyOptions): Promise<QtyResult | 'delete' | undefined> {
   return openSheet<QtyResult | 'delete'>(o.title, (close) => {
@@ -65,7 +67,7 @@ export function openQtySheet(o: QtyOptions): Promise<QtyResult | 'delete' | unde
       },
     },
       h('option', { value: '-1' }, o.unit),
-      ...servings.map((s, i) => h('option', { value: String(i) }, `${s.label} (${fmtG(s.qty)} ${o.unit})`)),
+      ...servings.map((s, i) => h('option', { value: String(i) }, `${s.label} (${fmtAmount(s.qty)} ${o.unit})`)),
     );
 
     function grams(): number {
@@ -85,20 +87,24 @@ export function openQtySheet(o: QtyOptions): Promise<QtyResult | 'delete' | unde
       preview.replaceChildren(
         h('span', { class: 'qty-kcal' }, `${fmtInt(n.kcal)} kcal`),
         macroMini(n),
-        ...(sel >= 0 ? [h('span', { class: 'muted' }, `${fmtG(g)} ${o.unit}`)] : []),
+        ...(sel >= 0 ? [h('span', { class: 'muted' }, `${fmtAmount(g)} ${o.unit}`)] : []),
       );
     }
 
     function submit(e: Event): void {
       e.preventDefault();
       const g = grams();
-      if (!(g > 0) || g > MAX_QTY) {
-        error.textContent = g > MAX_QTY ? `La quantità massima è ${fmtInt(MAX_QTY)} ${o.unit}.` : 'Inserisci una quantità maggiore di zero.';
+      const qty = roundQty(g);
+      if (!(qty >= MIN_QTY) || g > MAX_QTY) {
+        error.textContent = g > MAX_QTY
+          ? `La quantità massima è ${fmtInt(MAX_QTY)} ${o.unit}.`
+          : g > 0 ? `La quantità minima è ${fmtAmount(MIN_QTY)} ${o.unit}.` : 'Inserisci una quantità maggiore di zero.';
         amount.focus();
         return;
       }
       const s = sel >= 0 ? servings[sel] : undefined;
-      close({ meal, qty: round(g, 1), serving: s ? { label: s.label, qty: s.qty, count: round(parseDecimal(amount.value), 2) } : undefined });
+      const count = s ? round(parseDecimal(amount.value), 2) : 0;
+      close({ meal, qty, serving: s && count > 0 && count <= MAX_COUNT ? { label: s.label, qty: s.qty, count } : undefined });
     }
 
     update();

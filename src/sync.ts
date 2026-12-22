@@ -29,6 +29,9 @@ export interface RemoteFile {
 
 export class ConflictError extends Error {}
 
+/** Un file con contenuto non valido (in locale o su Dropbox): si salta quello, gli altri si sincronizzano. */
+export class ContentError extends Error {}
+
 export interface Remote {
   list(): Promise<RemoteFile[]>;
   read(path: string): Promise<{ rev: string; data: Uint8Array<ArrayBuffer> } | undefined>;
@@ -157,11 +160,42 @@ interface Payload {
   records: SyncRecord[];
 }
 
+const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const KIND_LABEL: Record<Exclude<RecordKind, 'entries'>, string> = {
+  profile: 'profilo', foods: 'alimenti', weights: 'pesate', recipes: 'ricette', routines: 'routine',
+};
+
+/** Nome del file per i messaggi all'utente: "ricette", "diario di novembre 2026". */
+export function pathLabel(path: string): string {
+  const m = DIARY_RE.exec(path);
+  if (m) return `diario di ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+  const kind = kindOf(path);
+  return kind && kind !== 'entries' ? KIND_LABEL[kind] : path;
+}
+
 const byId = (a: SyncRecord, b: SyncRecord): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Regole comuni a lettura e scrittura di un file: record validi, senza duplicati, del mese giusto. */
+function check(kind: RecordKind, path: string, v: unknown): SyncRecord[] {
+  let records: SyncRecord[];
+  try {
+    records = parseRecords(kind, v);
+  } catch (e) {
+    throw new ContentError(`${pathLabel(path)}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (new Set(records.map((r) => r.id)).size !== records.length) throw new ContentError(`${pathLabel(path)}: record duplicati`);
+  if (kind === 'entries' && records.some((r) => diaryPath((r as SyncRecord & { date: string }).date) !== path)) {
+    throw new ContentError(`${pathLabel(path)}: voci di un altro mese`);
+  }
+  if (kind === 'profile' && records.length > 1) throw new ContentError(`${pathLabel(path)}: più di un profilo`);
+  return records;
+}
 
 export async function encodeFile(key: CryptoKey, path: string, records: ReadonlyArray<SyncRecord>): Promise<Uint8Array<ArrayBuffer>> {
   const kind = kindOf(path);
   if (!kind) throw new Error(`percorso non valido: ${path}`);
+  // Stesse regole della lettura: un record non valido non deve arrivare sugli altri dispositivi.
+  check(kind, path, records);
   const payload: Payload = { app: APP_ID, format: SYNC_FORMAT, kind, records: [...records].sort(byId) };
   return json(await encryptJSON(key, payload, path));
 }
@@ -170,27 +204,16 @@ export async function encodeFile(key: CryptoKey, path: string, records: Readonly
 export async function decodeFile(key: CryptoKey, path: string, bytes: Uint8Array): Promise<SyncRecord[]> {
   const kind = kindOf(path);
   if (!kind) throw new Error(`percorso non valido: ${path}`);
-  if (bytes.length > MAX_FILE_BYTES) throw new Error(`${path}: file troppo grande`);
-  let raw: unknown;
+  if (bytes.length > MAX_FILE_BYTES) throw new ContentError(`${pathLabel(path)}: file troppo grande`);
+  let encrypted: EncryptedBlob;
   try {
-    raw = JSON.parse(new TextDecoder().decode(bytes));
+    encrypted = blob(JSON.parse(new TextDecoder().decode(bytes)));
   } catch {
-    throw new Error(`${path}: non è un file cifrato valido`);
+    throw new ContentError(`${pathLabel(path)}: non è un file cifrato valido`);
   }
-  const p = await decryptJSON<unknown>(key, blob(raw), path);
-  if (!isObj(p) || p.app !== APP_ID || p.format !== SYNC_FORMAT || p.kind !== kind) throw new Error(`${path}: contenuto inatteso`);
-  let records: SyncRecord[];
-  try {
-    records = parseRecords(kind, p.records);
-  } catch (e) {
-    throw new Error(`${path}: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  if (new Set(records.map((r) => r.id)).size !== records.length) throw new Error(`${path}: record duplicati`);
-  if (kind === 'entries' && records.some((r) => diaryPath((r as SyncRecord & { date: string }).date) !== path)) {
-    throw new Error(`${path}: voci di un altro mese`);
-  }
-  if (kind === 'profile' && records.length > 1) throw new Error(`${path}: più di un profilo`);
-  return records;
+  const p = await decryptJSON<unknown>(key, encrypted, path);
+  if (!isObj(p) || p.app !== APP_ID || p.format !== SYNC_FORMAT || p.kind !== kind) throw new ContentError(`${pathLabel(path)}: contenuto inatteso`);
+  return check(kind, path, p.records);
 }
 
 /** Impronta del contenuto: SHA-256 del JSON canonico, record ordinati per id. */
@@ -207,12 +230,16 @@ export interface SyncResult {
   pulled: number;
   /** File caricati su Dropbox. */
   pushed: number;
+  /** File saltati perché il contenuto non è valido, con il motivo. */
+  errors: string[];
 }
 
 /**
  * Un giro completo: per ogni file, scarica se la revisione remota è cambiata e unisce in locale,
  * poi carica se il contenuto locale è diverso da quello remoto noto. Una scrittura rifiutata per
  * conflitto (un altro dispositivo ha scritto nel frattempo) fa ripartire il file dal download.
+ * Un file con dati non validi viene saltato, senza scaricarlo né caricarlo, e segnalato in `errors`: gli altri
+ * proseguono. Rete, autenticazione e decifratura (chiave sbagliata o file alterato) fermano invece il giro.
  */
 export async function syncOnce(local: Local, remote: Remote, key: CryptoKey, prev: SyncState): Promise<SyncResult> {
   const state: SyncState = { files: { ...prev.files } };
@@ -222,8 +249,9 @@ export async function syncOnce(local: Local, remote: Remote, key: CryptoKey, pre
   const paths = [...new Set([...remoteRevs.keys(), ...(await local.paths()).filter((p) => kindOf(p))])].sort();
   let pulled = 0;
   let pushed = 0;
+  const errors: string[] = [];
 
-  for (const path of paths) {
+  const syncFile = async (path: string): Promise<void> => {
     let forceRead = false;
     for (let attempt = 1; ; attempt++) {
       const known = state.files[path];
@@ -247,15 +275,15 @@ export async function syncOnce(local: Local, remote: Remote, key: CryptoKey, pre
       const current = state.files[path];
       const rev = remoteRevs.get(path);
       const mine = await local.read(path);
-      if (!mine.length) break;
+      if (!mine.length) return;
       const hash = await hashRecords(mine);
-      if (rev && current && current.rev === rev && current.hash === hash) break;
+      if (rev && current && current.rev === rev && current.hash === hash) return;
       try {
         const newRev = await remote.write(path, await encodeFile(key, path, mine), rev ?? null);
         state.files[path] = { rev: newRev, hash };
         remoteRevs.set(path, newRev);
         pushed++;
-        break;
+        return;
       } catch (e) {
         if (!(e instanceof ConflictError) || attempt >= MAX_ATTEMPTS) throw e;
         // Un altro dispositivo ha scritto: rileggi la versione corrente e unisci di nuovo.
@@ -263,6 +291,15 @@ export async function syncOnce(local: Local, remote: Remote, key: CryptoKey, pre
         if (!remoteRevs.has(path)) remoteRevs.set(path, '');
       }
     }
+  };
+
+  for (const path of paths) {
+    try {
+      await syncFile(path);
+    } catch (e) {
+      if (!(e instanceof ContentError)) throw e;
+      errors.push(e.message);
+    }
   }
-  return { state, pulled, pushed };
+  return { state, pulled, pushed, errors };
 }

@@ -1,5 +1,6 @@
 // Ricette e routine: pesi, totali e valori per 100 g con i valori correnti degli alimenti (scelta di Eric del
 // 29/11/2026: ricette e routine seguono gli alimenti; le voci già nel diario no). Modulo puro, testato in Node.
+import { roundQty } from './format.js';
 import { clean } from './model.js';
 import type { Entry, EntryServing, Food, FoodRef, NutrientKey, Nutrients, Recipe, RoutineItem, RoutineItemKind, Serving, Unit } from './model.js';
 import { scale } from './nutrition.js';
@@ -81,12 +82,13 @@ export function recipePer100(r: Pick<Recipe, 'ingredients' | 'finalWeight'>, loo
 
 /** Porzione: peso della preparazione diviso per le porzioni. */
 export function recipeServing(r: Pick<Recipe, 'ingredients' | 'finalWeight' | 'servings'>): Serving {
-  return { label: 'porzione', qty: round(recipeWeight(r) / Math.max(1, r.servings), 1) };
+  return { label: 'porzione', qty: roundQty(recipeWeight(r) / Math.max(1, r.servings)) };
 }
 
 /** La ricetta vista come un alimento, per il foglio della quantità e per le routine. */
 export function recipeAsFood(r: Recipe, lookup?: Lookup): Current {
-  return { name: r.name, unit: 'g', per100: recipePer100(r, lookup), servings: [recipeServing(r)] };
+  const s = recipeServing(r);
+  return { name: r.name, unit: 'g', per100: recipePer100(r, lookup), servings: s.qty > 0 ? [s] : [] };
 }
 
 /** Lookup dell'app: alimenti e ricette vivi, con i valori delle ricette calcolati dagli alimenti correnti. */
@@ -118,7 +120,7 @@ export function refreshRef<T extends FoodRef & { kind?: RoutineItemKind }>(ref: 
 
 /** "Salva come routine" da un pasto del diario: stesse quantità; le voci da ricetta restano ricette. */
 export function routineFromEntries(entries: ReadonlyArray<Entry>, recipeIds: ReadonlySet<string>): RoutineItem[] {
-  return entries.filter((e) => !e.deleted).slice(0, LIMITS.items).map((e) => clean({
+  return entries.filter((e) => !e.deleted && e.qty > 0).slice(0, LIMITS.items).map((e) => clean({
     kind: recipeIds.has(e.foodId) ? 'recipe' as const : 'food' as const,
     refId: e.foodId,
     name: e.name,
@@ -136,6 +138,6 @@ export function routineFromEntries(entries: ReadonlyArray<Entry>, recipeIds: Rea
  */
 export function withQty<T extends FoodRef>(ref: T, qty: number): T {
   const s = ref.serving;
-  const keep = s && Math.abs(s.qty * s.count - qty) < 0.05;
+  const keep = s && Math.abs(s.qty * s.count - qty) < Math.min(0.05, qty * 0.05);
   return clean({ ...ref, qty, serving: keep ? s : undefined });
 }

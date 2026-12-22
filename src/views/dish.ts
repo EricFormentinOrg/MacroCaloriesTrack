@@ -7,7 +7,7 @@ import { GeminiError, TEXT_MAX, editedValues, matchCatalog, totalKcal } from '..
 import type { DishInput, DishItem, DishKind, Match } from '../dishAi.js';
 import { analyzeDish, dishProviders } from '../dishService.js';
 import type { DishProviders, DishResult } from '../dishService.js';
-import { fmtInt, parseDecimal, toInput } from '../format.js';
+import { MIN_QTY, fmtInt, parseDecimal, roundQty, toInput } from '../format.js';
 import { prepareImage } from '../gemini.js';
 import type { PreparedImage } from '../gemini.js';
 import { NUTRIENTS, mealLabel } from '../model.js';
@@ -235,7 +235,7 @@ function build(close: (v?: Entry[]) => void, flow: Flow, catalogP: Promise<Catal
         'aria-label': `Quantità di ${r.item.name} in ${r.item.unit}`,
         onInput: () => {
           const v = parseDecimal(qty.value);
-          r.qty = Number.isFinite(v) && v > 0 && v <= 3000 ? v : 0;
+          r.qty = v >= MIN_QTY && v <= 3000 ? roundQty(v) : 0;
           paint();
         },
       });
@@ -349,13 +349,12 @@ function build(close: (v?: Entry[]) => void, flow: Flow, catalogP: Promise<Catal
       const estimate = flow.kind;
       const entries: repo.NewEntry[] = [];
       for (const r of k) {
-        const qty = Math.round(r.qty);
         if (r.values === 'db' && r.match) {
           // Primo uso di un alimento della banca dati: diventa personale, come nella ricerca.
           const f = await repo.adoptFood({ ...catalogFood(r.match.item), source: 'ch', sourceId: r.match.item.id });
-          entries.push({ date, meal, foodId: f.id, name: f.name, unit: f.unit, qty, per100: f.per100, estimate });
+          entries.push({ date, meal, foodId: f.id, name: f.name, unit: f.unit, qty: r.qty, per100: f.per100, estimate });
         } else {
-          entries.push({ date, meal, foodId: `${estimate === 'photo' ? 'foto' : 'testo'}:${crypto.randomUUID()}`, name: r.item.name, unit: r.item.unit, qty, per100: { ...perOf(r) }, estimate });
+          entries.push({ date, meal, foodId: `${estimate === 'photo' ? 'foto' : 'testo'}:${crypto.randomUUID()}`, name: r.item.name, unit: r.item.unit, qty: r.qty, per100: { ...perOf(r) }, estimate });
         }
       }
       close(await repo.addEntries(entries));

@@ -1,3 +1,4 @@
+import { assertValid } from './backup.js';
 import type { BackupData } from './backup.js';
 import * as db from './db.js';
 import { mergeById, pickNewer } from './merge.js';
@@ -61,6 +62,7 @@ export async function saveFood(input: FoodInput): Promise<Food> {
     per100: clean(input.per100),
     servings: input.servings,
   });
+  assertValid('foods', [food]);
   await db.put('foods', food);
   return food;
 }
@@ -132,6 +134,7 @@ export async function saveRecipe(input: RecipeInput): Promise<Recipe> {
     servings: input.servings,
     instructions: input.instructions,
   });
+  assertValid('recipes', [recipe]);
   await db.put('recipes', recipe);
   return recipe;
 }
@@ -175,6 +178,7 @@ export async function saveRoutine(input: { id?: string; name: string; items: Rou
     name: input.name,
     items: input.items.map((i) => clean({ ...i, per100: clean({ ...i.per100 }) })),
   });
+  assertValid('routines', [routine]);
   await db.put('routines', routine);
   return routine;
 }
@@ -232,12 +236,15 @@ export async function addEntries(list: ReadonlyArray<NewEntry>): Promise<Entry[]
     serving: x.serving,
     estimate: x.estimate,
   }));
+  assertValid('entries', entries);
   await db.putBatch({ entries });
   return entries;
 }
 
 export async function updateEntry(e: Entry, ch: { meal: Meal; qty: number; serving?: EntryServing }): Promise<void> {
-  await db.put('entries', clean({ ...e, meal: ch.meal, qty: ch.qty, serving: ch.serving, updatedAt: now() }));
+  const next: Entry = clean({ ...e, meal: ch.meal, qty: ch.qty, serving: ch.serving, updatedAt: now() });
+  assertValid('entries', [next]);
+  await db.put('entries', next);
 }
 
 export async function deleteEntry(e: Entry): Promise<void> {
@@ -267,6 +274,7 @@ export async function copyEntries(list: ReadonlyArray<Entry>, date: string, meal
     updatedAt: t,
     deleted: undefined,
   }));
+  assertValid('entries', copies);
   await db.putBatch({ entries: copies });
   return copies;
 }
@@ -298,6 +306,7 @@ export async function getProfile(): Promise<Profile | undefined> {
 
 export async function saveProfile(p: Omit<Profile, 'id' | 'updatedAt' | 'deleted'>): Promise<Profile> {
   const prof: Profile = clean({ ...p, id: 'profile' as const, updatedAt: now() });
+  assertValid('profile', [prof]);
   await db.put('kv', prof);
   return prof;
 }
@@ -310,7 +319,9 @@ export async function weightOn(date: string): Promise<Weight | undefined> {
 }
 
 export async function setWeight(date: string, kg: number): Promise<void> {
-  await db.put('weights', { id: date, date, kg, updatedAt: now() });
+  const w: Weight = { id: date, date, kg, updatedAt: now() };
+  assertValid('weights', [w]);
+  await db.put('weights', w);
 }
 
 export async function deleteWeight(date: string): Promise<void> {

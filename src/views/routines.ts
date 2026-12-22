@@ -75,7 +75,7 @@ export async function routineEditView(id: string): Promise<HTMLElement> {
     const n = name.value.trim();
     if (!n) errs.push('Scrivi il nome della routine.');
     if (!items.length) errs.push('Aggiungi almeno un alimento.');
-    if (rows.invalid()) errs.push(`Correggi le quantità segnate: da più di 0 a ${fmtInt(LIMITS.qty)}.`);
+    if (rows.invalid()) errs.push(`Correggi le quantità segnate: da 0,01 a ${fmtInt(LIMITS.qty)}.`);
     errors.replaceChildren(...errs.map((x) => h('p', null, x)));
     if (errs.length) return;
     const fresh = (await appLookup()).lookup;

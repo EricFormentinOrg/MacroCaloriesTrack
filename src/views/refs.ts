@@ -3,7 +3,7 @@
 import { catalogFood, searchCatalog } from '../catalog.js';
 import type { Catalog, CatalogItem } from '../catalog.js';
 import { macroMini, matchesFood, per100Label } from '../components.js';
-import { fmtG, fmtInt, parseDecimal, toInput } from '../format.js';
+import { MIN_QTY, fmtCount, fmtInt, parseDecimal, toInput } from '../format.js';
 import type { Food, FoodRef, Nutrients, Recipe, RoutineItemKind } from '../model.js';
 import { scale } from '../nutrition.js';
 import { LIMITS, makeRef, recipeAsFood, resolve, withQty } from '../recipe.js';
@@ -139,7 +139,7 @@ export function refRows<T extends FoodRef & { kind?: RoutineItemKind }>(o: {
       onInput: () => {
         const v = parseDecimal(qty.value);
         const i = o.items.indexOf(item);
-        if (!(v > 0 && v <= LIMITS.qty) || i < 0) {
+        if (!(v >= MIN_QTY && v <= LIMITS.qty) || i < 0) {
           bad.add(item);
           qty.setAttribute('aria-invalid', 'true');
           o.onChange();
@@ -151,11 +151,16 @@ export function refRows<T extends FoodRef & { kind?: RoutineItemKind }>(o: {
         o.items[i] = next;
         item = next;
         paint();
-        servingNote.textContent = next.serving ? `${fmtG(next.serving.count)} × ${next.serving.label}` : '';
+        servingNote.textContent = next.serving ? `${fmtCount(next.serving.count)} × ${next.serving.label}` : '';
         o.onChange();
       },
     });
-    const servingNote = h('span', { class: 'muted ref-serving' }, item.serving ? `${fmtG(item.serving.count)} × ${item.serving.label}` : '');
+    const servingNote = h('span', { class: 'muted ref-serving' }, item.serving ? `${fmtCount(item.serving.count)} × ${item.serving.label}` : '');
+    // Quantità zero salvata dalle versioni precedenti (0,04 g arrotondati): va corretta prima di salvare.
+    if (!(item.qty > 0)) {
+      bad.add(item);
+      qty.setAttribute('aria-invalid', 'true');
+    }
     const li = h('li', { class: 'ref-row' },
       h('div', { class: 'ref-line' },
         h('span', { class: 'row-title' }, cur.name, item.kind === 'recipe' ? h('span', { class: 'ref-tag' }, ' · ricetta') : null),

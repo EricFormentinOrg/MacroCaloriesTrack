@@ -63,6 +63,8 @@ export interface SyncStateRecord {
   files: Record<string, { rev: string; hash: string }>;
   lastSync?: number;
   lastError?: string;
+  /** L'ultimo giro è finito, ma ha saltato i file indicati in lastError. */
+  partial?: boolean;
 }
 
 /** Cache locale di Open Food Facts: non è un dato utente, non va nel backup né in sincronizzazione. */

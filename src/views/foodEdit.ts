@@ -1,4 +1,4 @@
-import { parseDecimal, toInput } from '../format.js';
+import { MIN_QTY, parseDecimal, toInput } from '../format.js';
 import { NUTRIENTS } from '../model.js';
 import type { Food, Meal, NutrientKey, Nutrients, Serving, Unit } from '../model.js';
 import { parseLabel } from '../label.js';
@@ -17,7 +17,7 @@ export interface FoodDraft extends Partial<Omit<repo.FoodInput, 'id' | 'per100'>
 
 let pendingDraft: FoodDraft = {};
 export function setPendingName(n: string): void {
-  pendingDraft = { name: n };
+  pendingDraft = { name: n.slice(0, 200) };
 }
 export function setPendingDraft(d: FoodDraft): void {
   pendingDraft = d;
@@ -30,6 +30,7 @@ function provenance(f: Pick<Food, 'source' | 'sourceId'>): string | undefined {
 }
 
 const KJ_PER_KCAL = 4.184;
+const MAX_SERVINGS = 50;
 
 export async function foodEditView(id: string, ctx?: { date: string; meal: Meal }): Promise<HTMLElement> {
   const isNew = id === 'nuovo';
@@ -225,12 +226,13 @@ export async function foodEditView(id: string, ctx?: { date: string; meal: Meal 
       const q = r.qty.value.trim();
       if (!l && !q) continue;
       const qv = parseDecimal(q);
-      if (!l || !(qv > 0) || qv > 10000) {
-        errs.push('Ogni porzione richiede un nome e una quantità maggiore di zero.');
+      if (!l || !(qv >= MIN_QTY) || qv > 10000) {
+        errs.push(`Ogni porzione richiede un nome e una quantità da 0,01 a 10.000 ${unit}.`);
         break;
       }
       servings.push({ label: l, qty: qv });
     }
+    if (servings.length > MAX_SERVINGS) errs.push(`Al massimo ${MAX_SERVINGS} porzioni.`);
     if (errs.length) {
       errorBox.replaceChildren(...errs.map((m) => h('p', null, m)));
       errorBox.scrollIntoView({ block: 'center' });
