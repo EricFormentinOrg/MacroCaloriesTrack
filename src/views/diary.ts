@@ -1,11 +1,12 @@
 import { macroMini } from '../components.js';
 import { addDays, dayTitle, isISODate, longDate, plainDate, todayISO } from '../dates.js';
 import { fmt1, fmtG, fmtInt, fmtQty } from '../format.js';
+import { planOn } from '../goals.js';
 import { MEALS, estimateLabel } from '../model.js';
-import type { Entry, Meal, Nutrients, Profile, Targets, Weight } from '../model.js';
+import type { Entry, Meal, Nutrients, Targets, Weight } from '../model.js';
 import { refresh } from '../nav.js';
 import { recipeServing } from '../recipe.js';
-import { computePlan, entryNutrients, partialTotal, sum } from '../nutrition.js';
+import { entryNutrients, partialTotal, sum } from '../nutrition.js';
 import type { OptionalKey, Plan } from '../nutrition.js';
 import * as repo from '../repo.js';
 import { dailyTotals, dayState, sortedWeights, weekDates, weightAt } from '../stats.js';
@@ -22,16 +23,17 @@ interface MealBlock {
 
 export async function diaryView(date: string): Promise<HTMLElement> {
   const week = weekDates(date);
-  const [entries, profile, weights, weekEntries] = await Promise.all([
+  const [entries, profile, goals, weights, weekEntries] = await Promise.all([
     repo.entriesFor(date),
     repo.getProfile(),
+    repo.listPastGoals(),
     repo.listWeights(),
     repo.entriesBetween(week[0], week[6]),
   ]);
   const sorted = sortedWeights(weights);
-  const weight = weightAt(sorted, date);
-  // Obiettivo calcolato col peso valido in quel giorno: i giorni passati non cambiano quando dimagrisci.
-  const plan = profile && weight ? computePlan(profile, weight.kg, date) : null;
+  // Peso e obiettivo di quel giorno: i giorni passati non cambiano quando dimagrisci o cambi obiettivo.
+  const planFor = (d: string): Plan | undefined => planOn(profile, goals, sorted, d);
+  const plan = planFor(date);
   const totals = sum(entries.map(entryNutrients));
   const meals: MealBlock[] = MEALS.map((m) => {
     const list = entries.filter((e) => e.meal === m.id).sort((a, b) => a.createdAt - b.createdAt);
@@ -40,7 +42,7 @@ export async function diaryView(date: string): Promise<HTMLElement> {
 
   return h('div', { class: 'view diary' },
     dateNav(date),
-    weekStrip(date, week, dailyTotals(weekEntries), profile, sorted),
+    weekStrip(date, week, dailyTotals(weekEntries), planFor),
     hero(totals, plan, meals, !!profile),
     weightRow(date, sorted),
     entries.length ? null : h('p', { class: 'day-hint' }, date > todayISO()
@@ -88,13 +90,12 @@ const WEEKDAY = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 const STATE_LABEL = { empty: 'niente registrato', under: 'sotto l’obiettivo', ok: 'in linea con l’obiettivo', over: 'oltre l’obiettivo' } as const;
 
 /** La settimana del giorno aperto: un tocco per spostarsi, una barretta per lo stato rispetto all'obiettivo. */
-function weekStrip(date: string, week: string[], totals: Map<string, Nutrients>, profile: Profile | undefined, sorted: Weight[]): HTMLElement {
+function weekStrip(date: string, week: string[], totals: Map<string, Nutrients>, planFor: (d: string) => Plan | undefined): HTMLElement {
   const today = todayISO();
   return h('nav', { class: 'week-strip', 'aria-label': 'Giorni della settimana' },
     ...week.map((d, i) => {
       const kcal = totals.get(d)?.kcal;
-      const w = weightAt(sorted, d);
-      const target = profile && w ? computePlan(profile, w.kg, d).targets.kcal : undefined;
+      const target = planFor(d)?.targets.kcal;
       const state = dayState(kcal, target);
       const fill = kcal && target ? Math.min(1, kcal / target) : kcal ? 1 : 0;
       return h('a', {
@@ -111,7 +112,7 @@ function weekStrip(date: string, week: string[], totals: Map<string, Nutrients>,
   );
 }
 
-function hero(totals: Nutrients, plan: Plan | null, meals: MealBlock[], hasProfile: boolean): HTMLElement {
+function hero(totals: Nutrients, plan: Plan | undefined, meals: MealBlock[], hasProfile: boolean): HTMLElement {
   const consumed = totals.kcal;
   if (!plan) {
     return h('section', { class: 'hero' },

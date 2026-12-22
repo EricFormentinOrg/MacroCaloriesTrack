@@ -1,6 +1,6 @@
 import { isISODate } from './dates.js';
 import { FOOD_SOURCES, MEALS, clean, isEstimate, isMeal, mealLabel } from './model.js';
-import type { Entry, EntryServing, Estimate, Food, FoodRef, FoodSource, Goal, NutrientKey, Nutrients, Profile, Recipe, Routine, RoutineItem, Serving, SyncRecord, Targets, Weight } from './model.js';
+import type { Entry, EntryServing, Estimate, Food, FoodRef, FoodSource, Goal, GoalSettings, NutrientKey, Nutrients, PastGoal, Profile, Recipe, Routine, RoutineItem, Serving, SyncRecord, Targets, Weight } from './model.js';
 import { entryNutrients } from './nutrition.js';
 import { LIMITS } from './recipe.js';
 
@@ -15,6 +15,8 @@ export interface BackupData {
   /** Dal 29/11/2026; nei backup precedenti mancano e valgono come elenchi vuoti. */
   recipes: Recipe[];
   routines: Routine[];
+  /** Obiettivi passati, dal 22/12/2026: come sopra. */
+  goals: PastGoal[];
 }
 
 export interface BackupFile {
@@ -228,27 +230,39 @@ function targets(v: unknown): Targets | undefined {
   };
 }
 
+function goalSettings(o: Obj): GoalSettings {
+  need(o.goal === 'lose' || o.goal === 'maintain' || o.goal === 'gain', 'obiettivo non valido');
+  need(typeof o.manual === 'boolean', 'campo “manual” non valido');
+  return {
+    activity: reqNum(o, 'activity', 1, 2.5),
+    goal: o.goal as Goal,
+    rateKgWeek: reqNum(o, 'rateKgWeek', 0, 2),
+    proteinPerKg: reqNum(o, 'proteinPerKg', 0, 5),
+    fatPct: reqNum(o, 'fatPct', 0, 100),
+    manual: o.manual,
+    manualTargets: targets(o.manualTargets),
+  };
+}
+
+function pastGoal(o: unknown): PastGoal {
+  need(isObj(o), 'record non valido');
+  need(isISODate(o.date) && o.id === o.date, 'data non valida');
+  return clean({ ...base(o), date: o.date, ...goalSettings(o) });
+}
+
 function profile(o: unknown): Profile {
   need(isObj(o), 'profilo non valido');
   need(o.id === 'profile', 'profilo non valido');
   need(o.sex === 'm' || o.sex === 'f', 'sesso non valido');
   need(isISODate(o.birthDate), 'data di nascita non valida');
-  need(o.goal === 'lose' || o.goal === 'maintain' || o.goal === 'gain', 'obiettivo non valido');
-  need(typeof o.manual === 'boolean', 'campo “manual” non valido');
   return clean({
     ...base(o),
     id: 'profile' as const,
     sex: o.sex,
     birthDate: o.birthDate,
     heightCm: reqNum(o, 'heightCm', 50, 280),
-    activity: reqNum(o, 'activity', 1, 2.5),
-    goal: o.goal as Goal,
-    rateKgWeek: reqNum(o, 'rateKgWeek', 0, 2),
     targetKg: optNum(o, 'targetKg', 20, 400),
-    proteinPerKg: reqNum(o, 'proteinPerKg', 0, 5),
-    fatPct: reqNum(o, 'fatPct', 0, 100),
-    manual: o.manual,
-    manualTargets: targets(o.manualTargets),
+    ...goalSettings(o),
   });
 }
 
@@ -270,9 +284,9 @@ function list<T>(v: unknown, name: string, fn: (o: unknown) => T, errs: string[]
   return out;
 }
 
-export type RecordKind = 'profile' | 'foods' | 'entries' | 'weights' | 'recipes' | 'routines';
+export type RecordKind = 'profile' | 'foods' | 'entries' | 'weights' | 'recipes' | 'routines' | 'goals';
 
-const PARSERS: Record<RecordKind, (o: unknown) => SyncRecord> = { profile, foods: food, entries: entry, weights: weight, recipes: recipe, routines: routine };
+const PARSERS: Record<RecordKind, (o: unknown) => SyncRecord> = { profile, foods: food, entries: entry, weights: weight, recipes: recipe, routines: routine, goals: pastGoal };
 
 /**
  * Valida un elenco di record con le stesse regole del backup (usato anche per i file da Dropbox).
@@ -329,6 +343,7 @@ export function parseBackup(text: string): ParseResult {
     // Assenti nei backup precedenti alle ricette: elenchi vuoti, non un errore.
     recipes: d.recipes === undefined ? [] : list(d.recipes, 'ricette', recipe, errs),
     routines: d.routines === undefined ? [] : list(d.routines, 'routine', routine, errs),
+    goals: d.goals === undefined ? [] : list(d.goals, 'obiettivi passati', pastGoal, errs),
   };
   if (errs.length) {
     const more = errs.length > 3 ? ` e altri ${errs.length - 3}` : '';
@@ -338,10 +353,10 @@ export function parseBackup(text: string): ParseResult {
   return { ok: true, data, exportedAt };
 }
 
-export function countAlive(data: BackupData): { foods: number; entries: number; weights: number; recipes: number; routines: number; profile: boolean } {
+export function countAlive(data: BackupData): { foods: number; entries: number; weights: number; recipes: number; routines: number; goals: number; profile: boolean } {
   const n = (a: ReadonlyArray<SyncRecord>) => a.filter((r) => !r.deleted).length;
   return {
-    foods: n(data.foods), entries: n(data.entries), weights: n(data.weights), recipes: n(data.recipes), routines: n(data.routines),
+    foods: n(data.foods), entries: n(data.entries), weights: n(data.weights), recipes: n(data.recipes), routines: n(data.routines), goals: n(data.goals),
     profile: !!data.profile && !data.profile.deleted,
   };
 }

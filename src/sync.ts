@@ -4,7 +4,8 @@
 // File remoti (cartella dell'app su Dropbox):
 //   /meta.json            in chiaro: salt e parametri della derivazione, valore di controllo
 //   /profile.enc /foods.enc /weights.enc /diary/AAAA-MM.enc   cifrati, contesto = percorso
-//   /recipes.enc /routines.enc   dal 29/11/2026; le versioni precedenti ignorano i file che non conoscono
+//   /recipes.enc /routines.enc   dal 29/11/2026; /goals.enc (obiettivi passati) dal 22/12/2026
+// Le versioni precedenti dell'app ignorano i file che non conoscono.
 // Ogni file contiene tutti i record della sua parte, tombstone compresi. Il merge è per record
 // (updatedAt, poi confronto deterministico); ogni scrittura è condizionata alla revisione letta.
 import { parseRecords } from './backup.js';
@@ -62,6 +63,7 @@ export function kindOf(path: string): RecordKind | undefined {
   if (path === '/weights.enc') return 'weights';
   if (path === '/recipes.enc') return 'recipes';
   if (path === '/routines.enc') return 'routines';
+  if (path === '/goals.enc') return 'goals';
   if (DIARY_RE.test(path)) return 'entries';
   return undefined;
 }
@@ -162,7 +164,7 @@ interface Payload {
 
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const KIND_LABEL: Record<Exclude<RecordKind, 'entries'>, string> = {
-  profile: 'profilo', foods: 'alimenti', weights: 'pesate', recipes: 'ricette', routines: 'routine',
+  profile: 'profilo', foods: 'alimenti', weights: 'pesate', recipes: 'ricette', routines: 'routine', goals: 'obiettivi passati',
 };
 
 /** Nome del file per i messaggi all'utente: "ricette", "diario di novembre 2026". */

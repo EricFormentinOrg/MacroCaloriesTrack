@@ -180,6 +180,94 @@ const cases = {
     return s;
   },
 
+  'cambio di obiettivo: i giorni passati restano com’erano': async () => {
+    const s = await open({
+      at: '2026-12-22T12:00:00+01:00',
+      batch: { kv: [profile()], weights: [weight('2026-12-01', 80)], entries: [entry('e1', '2026-12-21', { per100: per({ kcal: 900 }), qty: 200 }), entry('e2', '2026-12-22', { per100: per({ kcal: 900 }), qty: 200 })] },
+    });
+    const { ctx, page } = s;
+    const target = async (date) => {
+      await go(page, `#/diario/${date}`, `.wk-sel[href="#/diario/${date}"]`);
+      return Number(/su ([\d.]+)/.exec(await text(page, '.hero-sub'))[1].replace('.', ''));
+    };
+    const before = await target('2026-12-21');
+    assert.equal(await target('2026-12-22'), before);
+
+    await go(page, '#/profilo', '.profile');
+    assert.match(await text(page, '.profile'), /vale da oggi: i giorni passati mantengono/);
+    await page.click('.profile .seg-opt:has-text("Mantenere")');
+    await page.click('button:has-text("Salva profilo")');
+    await page.waitForSelector('#toast:has-text("Il nuovo obiettivo vale da oggi")');
+    // Senza cambiare l'obiettivo non si aggiunge altro.
+    await page.fill('.profile input[inputmode="decimal"] >> nth=0', '181');
+    await page.click('button:has-text("Salva profilo")');
+    await until('altezza salvata', async () => (await all(page, 'kv')).find((r) => r.id === 'profile').heightCm === 181);
+    assert.deepEqual((await all(page, 'goals')).map((g) => [g.id, g.goal, g.rateKgWeek]), [['2026-12-22', 'lose', 0.5]]);
+
+    // 1 cm in più: 6,25 kcal × 1,55. Il deficit di 0,5 kg a settimana (circa 550 kcal) resta solo nei giorni passati.
+    const yesterday = await target('2026-12-21');
+    assert.ok(Math.abs(yesterday - before - 6.25 * 1.55) <= 1, `ieri ${before} → ${yesterday}`);
+    const today = await target('2026-12-22');
+    assert.ok(today - yesterday > 500, `oggi ${today}`);
+    await go(page, '#/andamento', '.trends');
+    assert.match(await text(page, '.trends'), new RegExp(`2 giorni registrati su 30; obiettivo medio ${Math.round((today + yesterday) / 2)} kcal`));
+
+    // Lo storico viaggia nel backup e, cifrato, su Dropbox.
+    const d = fakeDropbox();
+    await connect(s, d, true);
+    await syncNow(page);
+    assert.ok(d.files.has('/goals.enc'));
+    const b = await open({ at: '2026-12-22T13:00:00+01:00' });
+    await connect(b, d, false);
+    await syncNow(b.page);
+    assert.deepEqual(await all(b.page, 'goals'), await all(page, 'goals'));
+    const again = await page.evaluate(async () => {
+      const [repo, backup] = await Promise.all([import('/js/repo.js'), import('/js/backup.js')]);
+      const r = backup.parseBackup(JSON.stringify(backup.buildBackup(await repo.exportAll())));
+      return [await repo.importData(r.data, 'merge'), await repo.importData(r.data, 'replace'), (await repo.listPastGoals()).length];
+    });
+    assert.deepEqual(again, [0, 5, 1], 'unire: niente da scrivere; sostituire: 5 record');
+    await b.ctx.close();
+    s.problems.push(...b.problems);
+    return s;
+  },
+
+  'aggiornamento del database dalla versione 3': async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', timezoneId: 'Europe/Rome', locale: 'it-IT' });
+    const page = await ctx.newPage();
+    const problems = [];
+    page.on('console', (m) => {
+      // Aprendo il CSS come pagina il browser chiede da sé favicon.ico: non è l'app.
+      if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) problems.push(m.text());
+    });
+    page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+    // Database come lo lascia la versione pubblicata, creato da una pagina che non è l'app.
+    await page.goto(`${BASE}css/app.css`);
+    await page.evaluate(async ([e, p, w]) => {
+      const db = await new Promise((resolve, reject) => {
+        const r = indexedDB.open('macro-calories-track', 3);
+        r.onupgradeneeded = () => {
+          for (const n of ['foods', 'weights', 'kv', 'recipes', 'routines']) r.result.createObjectStore(n, { keyPath: 'id' });
+          r.result.createObjectStore('entries', { keyPath: 'id' }).createIndex('date', 'date');
+          r.result.createObjectStore('cache', { keyPath: 'key' }).createIndex('at', 'at');
+        };
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      const t = db.transaction(['entries', 'kv', 'weights'], 'readwrite');
+      t.objectStore('entries').put(e);
+      t.objectStore('kv').put(p);
+      t.objectStore('weights').put(w);
+      await new Promise((resolve) => { t.oncomplete = resolve; });
+      db.close();
+    }, [entry('e1', '2026-12-21'), profile(), weight('2026-12-01', 80)]);
+    await page.goto(`${BASE}#/diario/2026-12-21`);
+    await page.waitForSelector('.meal .row:has-text("Pasta")');
+    assert.match(await text(page, '.hero-sub'), /^100 consumate su \d/);
+    assert.deepEqual(await all(page, 'goals'), []);
+    return { ctx, page, problems };
+  },
+
   'altri valori del giorno con dati mancanti': async () => {
     const s = await open({ at: '2026-12-22T12:00:00+01:00' });
     await seed(s.page, { entries: [entry('e1', '2026-12-22', { per100: per({ fiber: 3, salt: 1 }) }), entry('e2', '2026-12-22', { per100: per({ salt: 0.5 }) })] });

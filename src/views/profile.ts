@@ -151,10 +151,10 @@ export async function profileView(): Promise<HTMLElement> {
       errorBox.scrollIntoView({ block: 'center' });
       return;
     }
-    await repo.saveProfile(draft);
+    const { past } = await repo.saveProfile(draft);
     // Data del salvataggio, non dell'apertura: la vista può restare aperta oltre la mezzanotte.
     if (!w || w.kg !== kg) await repo.setWeight(todayISO(), kg);
-    toast('Profilo salvato');
+    toast(past ? 'Profilo salvato. Il nuovo obiettivo vale da oggi.' : 'Profilo salvato');
   }
 
   const view = h('div', { class: 'view profile' },
@@ -178,6 +178,7 @@ export async function profileView(): Promise<HTMLElement> {
       h('div', { class: 'form-grid' }, rateField, targetField),
       h('section', { class: 'form-section' },
         h('h2', null, 'Obiettivo giornaliero'),
+        p ? h('p', { class: 'muted' }, 'Se lo cambi, vale da oggi: i giorni passati mantengono l’obiettivo di allora.') : null,
         planBox,
         h('label', { class: 'check' }, manual, h('span', null, 'Imposta gli obiettivi a mano')),
         autoBox,

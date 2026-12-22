@@ -1,9 +1,11 @@
 import { assertValid } from './backup.js';
 import type { BackupData } from './backup.js';
+import { todayISO } from './dates.js';
 import * as db from './db.js';
+import { closedGoal } from './goals.js';
 import { mergeById, pickNewer } from './merge.js';
 import { clean } from './model.js';
-import type { Entry, EntryServing, Estimate, Food, FoodRef, FoodSource, Meal, Nutrients, Profile, Recipe, Routine, RoutineItem, Serving, Unit, Weight } from './model.js';
+import type { Entry, EntryServing, Estimate, Food, FoodRef, FoodSource, Meal, Nutrients, PastGoal, Profile, Recipe, Routine, RoutineItem, Serving, Unit, Weight } from './model.js';
 
 const now = (): number => Date.now();
 const newId = (): string => crypto.randomUUID();
@@ -304,11 +306,24 @@ export async function getProfile(): Promise<Profile | undefined> {
   return alive(p) ? p : undefined;
 }
 
-export async function saveProfile(p: Omit<Profile, 'id' | 'updatedAt' | 'deleted'>): Promise<Profile> {
-  const prof: Profile = clean({ ...p, id: 'profile' as const, updatedAt: now() });
+/**
+ * Salva il profilo. Se l'obiettivo cambia, nella stessa transazione conserva quello precedente per i giorni
+ * passati; `past` è il record appena creato.
+ */
+export async function saveProfile(p: Omit<Profile, 'id' | 'updatedAt' | 'deleted'>): Promise<{ profile: Profile; past?: PastGoal }> {
+  const t = now();
+  const prof: Profile = clean({ ...p, id: 'profile' as const, updatedAt: t });
   assertValid('profile', [prof]);
-  await db.put('kv', prof);
-  return prof;
+  const [prev, goals] = await Promise.all([getProfile(), listPastGoals()]);
+  const past = closedGoal(prev, prof, todayISO(), goals, t);
+  if (past) assertValid('goals', [past]);
+  await db.putBatch({ kv: [prof], goals: past ? [past] : [] });
+  return { profile: prof, ...(past ? { past } : {}) };
+}
+
+/** Obiettivi passati, dal più vecchio. */
+export async function listPastGoals(): Promise<PastGoal[]> {
+  return (await db.getAll('goals')).filter((g) => !g.deleted).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
 /** Peso valido in una data: l'ultima pesata non successiva a quel giorno. */
@@ -342,22 +357,27 @@ export async function getWeight(date: string): Promise<Weight | undefined> {
 // ---- Backup
 
 export async function exportAll(): Promise<BackupData> {
-  const [foods, entries, weights, profile, recipes, routines] = await Promise.all([
+  const [foods, entries, weights, profile, recipes, routines, goals] = await Promise.all([
     db.getAll('foods'),
     db.getAll('entries'),
     db.getAll('weights'),
     db.get('kv', 'profile'),
     db.getAll('recipes'),
     db.getAll('routines'),
+    db.getAll('goals'),
   ]);
-  return { profile: (profile as Profile | undefined) ?? null, foods, entries, weights, recipes, routines };
+  return { profile: (profile as Profile | undefined) ?? null, foods, entries, weights, recipes, routines, goals };
 }
+
+const count = (b: db.Batch): number => Object.values(b).reduce((n, list) => n + (list?.length ?? 0), 0);
 
 /** Restituisce il numero di record scritti. */
 export async function importData(data: BackupData, mode: 'merge' | 'replace'): Promise<number> {
   if (mode === 'replace') {
-    await db.replaceAll({ foods: data.foods, entries: data.entries, weights: data.weights, recipes: data.recipes, routines: data.routines, kv: data.profile ? [data.profile] : [] });
-    return data.foods.length + data.entries.length + data.weights.length + data.recipes.length + data.routines.length + (data.profile ? 1 : 0);
+    const { profile, ...records } = data;
+    const all: db.Batch = { ...records, kv: profile ? [profile] : [] };
+    await db.replaceAll(all);
+    return count(all);
   }
   const cur = await exportAll();
   const batch: db.Batch = {
@@ -366,11 +386,11 @@ export async function importData(data: BackupData, mode: 'merge' | 'replace'): P
     weights: mergeById(cur.weights, data.weights),
     recipes: mergeById(cur.recipes, data.recipes),
     routines: mergeById(cur.routines, data.routines),
+    goals: mergeById(cur.goals, data.goals),
   };
   if (data.profile && (!cur.profile || pickNewer(cur.profile, data.profile) === data.profile)) batch.kv = [data.profile];
   await db.putBatch(batch);
-  return (batch.foods?.length ?? 0) + (batch.entries?.length ?? 0) + (batch.weights?.length ?? 0) + (batch.recipes?.length ?? 0)
-    + (batch.routines?.length ?? 0) + (batch.kv?.length ?? 0);
+  return count(batch);
 }
 
 export async function wipeAll(): Promise<void> {

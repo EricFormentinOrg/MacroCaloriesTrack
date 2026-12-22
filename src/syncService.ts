@@ -3,7 +3,7 @@
 import * as db from './db.js';
 import type { SyncKeyRecord, SyncStateRecord } from './db.js';
 import { DropboxError, download, getAuth, isConnected, listFolder, upload } from './dropboxClient.js';
-import type { Entry, Profile, Recipe, Routine } from './model.js';
+import type { Entry, PastGoal, Profile, Recipe, Routine } from './model.js';
 import { refresh } from './nav.js';
 import { ConflictError, META_PATH, createRemote, diaryPath, joinRemote, kindOf, parseMeta, syncOnce } from './sync.js';
 import type { Local, Remote } from './sync.js';
@@ -13,8 +13,9 @@ import { toast } from './ui.js';
 
 const local: Local = {
   async paths() {
-    const [profile, foods, weights, entries, recipes, routines] = await Promise.all([
+    const [profile, foods, weights, entries, recipes, routines, goals] = await Promise.all([
       db.get('kv', 'profile'), db.getAll('foods'), db.getAll('weights'), db.getAll('entries'), db.getAll('recipes'), db.getAll('routines'),
+      db.getAll('goals'),
     ]);
     const out = new Set<string>();
     if (profile) out.add('/profile.enc');
@@ -22,6 +23,7 @@ const local: Local = {
     if (weights.length) out.add('/weights.enc');
     if (recipes.length) out.add('/recipes.enc');
     if (routines.length) out.add('/routines.enc');
+    if (goals.length) out.add('/goals.enc');
     for (const e of entries) out.add(diaryPath(e.date));
     return [...out];
   },
@@ -35,6 +37,7 @@ const local: Local = {
       case 'weights': return db.getAll('weights');
       case 'recipes': return db.getAll('recipes');
       case 'routines': return db.getAll('routines');
+      case 'goals': return db.getAll('goals');
       case 'entries': return db.entriesByMonth(path.slice(7, 14));
       default: return [];
     }
@@ -47,6 +50,7 @@ const local: Local = {
     else if (kind === 'entries') await db.putBatch({ entries: records as Entry[] }, true);
     else if (kind === 'recipes') await db.putBatch({ recipes: records as Recipe[] }, true);
     else if (kind === 'routines') await db.putBatch({ routines: records as Routine[] }, true);
+    else if (kind === 'goals') await db.putBatch({ goals: records as PastGoal[] }, true);
   },
 };
 

@@ -185,19 +185,31 @@ export interface Targets {
   fat: number;
 }
 
-export interface Profile extends SyncRecord {
-  id: 'profile';
-  sex: Sex;
-  birthDate: string;
-  heightCm: number;
+/** Impostazioni da cui dipende l'obiettivo giornaliero, oltre a peso, età, sesso e altezza. */
+export interface GoalSettings {
   activity: number;
   goal: Goal;
   rateKgWeek: number;
-  targetKg?: number;
   proteinPerKg: number;
   fatPct: number;
   manual: boolean;
   manualTargets?: Targets;
+}
+
+export interface Profile extends SyncRecord, GoalSettings {
+  id: 'profile';
+  sex: Sex;
+  birthDate: string;
+  heightCm: number;
+  targetKg?: number;
+}
+
+/**
+ * Obiettivo sostituito da un altro: vale per i giorni prima di `date` (fino al cambio precedente, se c'è).
+ * Un record per giorno di cambio: id = data. L'obiettivo in corso resta nel profilo (vedi goals.ts).
+ */
+export interface PastGoal extends SyncRecord, GoalSettings {
+  date: string;
 }
 
 export const ACTIVITY_LEVELS: ReadonlyArray<{ value: number; label: string }> = [

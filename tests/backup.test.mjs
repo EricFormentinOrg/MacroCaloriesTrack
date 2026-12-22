@@ -11,7 +11,7 @@ const recipe = { id: 'r1', updatedAt: 12, createdAt: 12, name: 'Yogurt con miele
   ingredients: [ref, { refId: 'f2', name: 'Miele', unit: 'g', qty: 10, per100: { kcal: 304, fat: 0, carbs: 82, protein: 0.3 } }] };
 const routine = { id: 'u1', updatedAt: 13, createdAt: 13, name: 'Colazione di sempre',
   items: [{ kind: 'food', ...ref }, { kind: 'recipe', refId: 'r1', name: 'Yogurt con miele', unit: 'g', qty: 90, per100: { kcal: 72, fat: 0, carbs: 7.4, protein: 9.8 } }] };
-const data = { profile: null, foods: [food], entries: [entry], weights: [{ id: '2026-11-11', date: '2026-11-11', kg: 82.4, updatedAt: 1 }], recipes: [recipe], routines: [routine] };
+const data = { profile: null, foods: [food], entries: [entry], weights: [{ id: '2026-11-11', date: '2026-11-11', kg: 82.4, updatedAt: 1 }], recipes: [recipe], routines: [routine], goals: [] };
 
 test('esporta e reimporta senza perdite', () => {
   const r = parseBackup(JSON.stringify(buildBackup(data)));

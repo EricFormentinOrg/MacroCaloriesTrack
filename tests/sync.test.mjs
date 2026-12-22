@@ -31,7 +31,7 @@ function memoryRemote() {
 
 /** Dispositivo in memoria: stesso partizionamento dell'adattatore IndexedDB. */
 function memoryLocal() {
-  const stores = { profile: new Map(), foods: new Map(), weights: new Map(), entries: new Map(), recipes: new Map(), routines: new Map() };
+  const stores = { profile: new Map(), foods: new Map(), weights: new Map(), entries: new Map(), recipes: new Map(), routines: new Map(), goals: new Map() };
   const which = (path) => stores[kindOf(path)];
   return {
     stores,
@@ -42,6 +42,7 @@ function memoryLocal() {
       if (stores.weights.size) out.push('/weights.enc');
       if (stores.recipes.size) out.push('/recipes.enc');
       if (stores.routines.size) out.push('/routines.enc');
+      if (stores.goals.size) out.push('/goals.enc');
       for (const e of stores.entries.values()) out.push(diaryPath(e.date));
       return [...new Set(out)];
     },
@@ -112,6 +113,22 @@ test('due dispositivi: invio, ricezione, modifiche e cancellazioni', async () =>
   sa = await syncOnce(a, remote, keyA, sa.state);
   assert.equal(a.stores.entries.get('e1').qty, 120);
   assert.equal(a.stores.foods.get('f1').deleted, true);
+});
+
+test('obiettivi passati: file proprio, sincronizzati tra i dispositivi', async () => {
+  assert.equal(kindOf('/goals.enc'), 'goals');
+  assert.equal(pathLabel('/goals.enc'), 'obiettivi passati');
+  const { remote, a, b, keyA, keyB } = await setupTwoDevices();
+  const goal = (date) => ({ id: date, date, activity: 1.55, goal: 'lose', rateKgWeek: 0.5, proteinPerKg: 1.8, fatPct: 25, manual: false, updatedAt: 1 });
+  a.stores.goals.set('2026-12-20', goal('2026-12-20'));
+  b.stores.goals.set('2026-12-10', goal('2026-12-10'));
+  await syncOnce(a, remote, keyA, { files: {} });
+  assert.ok(remote.files.has('/goals.enc'));
+  const sb = await syncOnce(b, remote, keyB, { files: {} });
+  assert.deepEqual(sb.errors, []);
+  assert.deepEqual([...b.stores.goals.keys()].sort(), ['2026-12-10', '2026-12-20']);
+  await syncOnce(a, remote, keyA, { files: {} });
+  assert.deepEqual([...a.stores.goals.keys()].sort(), ['2026-12-10', '2026-12-20']);
 });
 
 test('ricette e routine: file propri, cifrati, ignorati dalle versioni che non li conoscono', async () => {

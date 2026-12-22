@@ -41,6 +41,7 @@ function describe(data: BackupData): string {
   const parts = [plural(c.foods, 'alimento', 'alimenti'), plural(c.entries, 'voce di diario', 'voci di diario'), plural(c.weights, 'pesata', 'pesate')];
   if (c.recipes) parts.push(plural(c.recipes, 'ricetta', 'ricette'));
   if (c.routines) parts.push(plural(c.routines, 'routine', 'routine'));
+  if (c.goals) parts.push(plural(c.goals, 'obiettivo passato', 'obiettivi passati'));
   if (c.profile) parts.push('il profilo');
   return `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}`;
 }

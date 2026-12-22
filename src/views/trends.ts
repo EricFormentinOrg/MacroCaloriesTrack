@@ -1,9 +1,9 @@
 // Andamento: peso e tendenza, calorie per giorno rispetto all'obiettivo, medie settimanali.
 import { addDays, parseISODate, todayISO } from '../dates.js';
 import { fmt1, fmtInt } from '../format.js';
+import { planOn } from '../goals.js';
 import type { Nutrients, Profile, Weight } from '../model.js';
 import { refresh } from '../nav.js';
-import { computePlan } from '../nutrition.js';
 import * as repo from '../repo.js';
 import { dailyTotals, niceScale, rangeDates, sortedWeights, targetGapText, weeklySummary, weightAt, weightTrend } from '../stats.js';
 import type { Point } from '../stats.js';
@@ -11,6 +11,7 @@ import { h, segmented, svg } from '../ui.js';
 import { openWeightSheet } from './sheets.js';
 
 type Range = '14' | '30' | '90';
+type TargetOf = (date: string) => number | undefined;
 let range: Range = '30';
 
 const shortDate = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
@@ -25,12 +26,12 @@ const PAD = { l: 38, r: 8, t: 10, b: 22 };
 export async function trendsView(): Promise<HTMLElement> {
   const today = todayISO();
   const from = addDays(today, -(Number(range) - 1));
-  const [weights, entries, profile] = await Promise.all([repo.listWeights(), repo.entriesBetween(from, today), repo.getProfile()]);
+  const [weights, entries, profile, goals] = await Promise.all([repo.listWeights(), repo.entriesBetween(from, today), repo.getProfile(), repo.listPastGoals()]);
   const sorted = sortedWeights(weights);
   const totals = dailyTotals(entries);
   const days = rangeDates(from, today);
-  const current = weightAt(sorted, today);
-  const target = profile && current ? computePlan(profile, current.kg, today).targets.kcal : undefined;
+  /** Obiettivo di ciascun giorno, con il peso e le impostazioni di allora. */
+  const targetOf = (d: string): number | undefined => planOn(profile, goals, sorted, d)?.targets.kcal;
 
   return h('div', { class: 'view trends' },
     h('header', { class: 'view-head' }, h('h1', null, 'Andamento')),
@@ -39,7 +40,7 @@ export async function trendsView(): Promise<HTMLElement> {
       refresh();
     }, true),
     weightSection(sorted, from, today, profile),
-    caloriesSection(days, totals, target, profile, sorted),
+    caloriesSection(days, totals, targetOf),
     weeksSection(from, today, totals, sorted),
   );
 }
@@ -152,7 +153,7 @@ function recentWeights(sorted: Weight[]): HTMLElement {
 
 // ---- Calorie
 
-function caloriesSection(dayList: string[], totals: Map<string, Nutrients>, target: number | undefined, profile: Profile | undefined, sorted: Weight[]): HTMLElement {
+function caloriesSection(dayList: string[], totals: Map<string, Nutrients>, targetOf: TargetOf): HTMLElement {
   const logged = dayList.filter((d) => (totals.get(d)?.kcal ?? 0) > 0);
   if (!logged.length) {
     return h('section', { class: 'section trend-block' },
@@ -162,28 +163,27 @@ function caloriesSection(dayList: string[], totals: Map<string, Nutrients>, targ
   }
   const avg = (k: keyof Nutrients) => logged.reduce((a, d) => a + (totals.get(d)?.[k] ?? 0), 0) / logged.length;
   const avgKcal = avg('kcal');
+  // Media degli obiettivi dei giorni registrati: se l'obiettivo è cambiato, quello attuale direbbe un'altra cosa.
+  const targets = logged.map(targetOf).filter((t): t is number => t !== undefined);
+  const target = targets.length ? targets.reduce((a, t) => a + t, 0) / targets.length : undefined;
   return h('section', { class: 'section trend-block' },
     h('h2', null, 'Calorie'),
     h('p', { class: 'trend-big' }, h('span', { class: 'num' }, fmtInt(avgKcal)), ' kcal', h('span', { class: 'trend-when' }, ' al giorno in media')),
-    h('p', { class: 'trend-sub' }, `${logged.length === 1 ? '1 giorno registrato' : `${logged.length} giorni registrati`} su ${dayList.length}${target ? `; obiettivo attuale ${fmtInt(target)} kcal (${signed(avgKcal - target, 0)})` : ''}.`),
+    h('p', { class: 'trend-sub' }, `${logged.length === 1 ? '1 giorno registrato' : `${logged.length} giorni registrati`} su ${dayList.length}${target ? `; obiettivo medio ${fmtInt(target)} kcal (${signed(avgKcal - target, 0)})` : ''}.`),
     h('p', { class: 'trend-macros' },
       h('span', { class: 'mini-p' }, h('b', null, 'P'), ` ${fmtInt(avg('protein'))} g`),
       h('span', { class: 'mini-c' }, h('b', null, 'C'), ` ${fmtInt(avg('carbs'))} g`),
       h('span', { class: 'mini-f' }, h('b', null, 'G'), ` ${fmtInt(avg('fat'))} g`),
       h('span', { class: 'muted' }, ' medi al giorno'),
     ),
-    kcalChart(dayList, totals, profile, sorted),
+    kcalChart(dayList, totals, targetOf),
   );
 }
 
 /** Barre per giorno (fino a un mese) o per settimana (tre mesi), con l'obiettivo di ciascun giorno. */
-function kcalChart(dayList: string[], totals: Map<string, Nutrients>, profile: Profile | undefined, sorted: Weight[]): SVGSVGElement {
+function kcalChart(dayList: string[], totals: Map<string, Nutrients>, targetOf: TargetOf): SVGSVGElement {
   const from = dayList[0];
   const to = dayList[dayList.length - 1];
-  const targetOf = (d: string) => {
-    const w = weightAt(sorted, d);
-    return profile && w ? computePlan(profile, w.kg, d).targets.kcal : undefined;
-  };
   const weekly = dayList.length > 31;
   const groups: Array<{ start: string; dates: string[] }> = [];
   if (weekly) for (let i = 0; i < dayList.length; i += 7) groups.push({ start: dayList[i], dates: dayList.slice(i, i + 7) });

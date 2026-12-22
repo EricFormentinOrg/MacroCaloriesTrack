@@ -1,5 +1,5 @@
 // IndexedDB senza dipendenze. Fonte primaria dei dati sul dispositivo.
-import type { Entry, Food, Profile, Recipe, Routine, Weight } from './model.js';
+import type { Entry, Food, PastGoal, Profile, Recipe, Routine, Weight } from './model.js';
 
 export interface Meta {
   id: 'meta';
@@ -80,6 +80,7 @@ export interface Stores {
   weights: Weight;
   recipes: Recipe;
   routines: Routine;
+  goals: PastGoal;
   kv: Profile | Meta | DropboxAuth | DropboxPending | SyncKeyRecord | SyncStateRecord | GeminiSettings | OpenRouterSettings | AiPrefs;
   cache: CacheRecord;
 }
@@ -88,8 +89,10 @@ export type StoreName = keyof Stores;
 export type Batch = { [K in StoreName]?: Stores[K][] };
 
 const DB_NAME = 'macro-calories-track';
-// 2: store "cache" per Open Food Facts. 3: store "recipes" e "routines".
-const DB_VERSION = 3;
+// 2: store "cache" per Open Food Facts. 3: store "recipes" e "routines". 4: store "goals".
+const DB_VERSION = 4;
+/** Store con i dati dell'utente, oltre al profilo che sta in kv. */
+const DATA_STORES = ['foods', 'entries', 'weights', 'recipes', 'routines', 'goals'] as const;
 let dbp: Promise<IDBDatabase> | undefined;
 
 export function openDb(): Promise<IDBDatabase> {
@@ -104,6 +107,7 @@ export function openDb(): Promise<IDBDatabase> {
       if (!d.objectStoreNames.contains('cache')) d.createObjectStore('cache', { keyPath: 'key' }).createIndex('at', 'at');
       if (!d.objectStoreNames.contains('recipes')) d.createObjectStore('recipes', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('routines')) d.createObjectStore('routines', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('goals')) d.createObjectStore('goals', { keyPath: 'id' });
     };
     r.onsuccess = () => {
       const d = r.result;
@@ -156,8 +160,7 @@ export function onDataChange(fn: ChangeListener): () => void {
 }
 
 function touchesUserData(batch: Batch): boolean {
-  return !!(batch.foods?.length || batch.entries?.length || batch.weights?.length || batch.recipes?.length || batch.routines?.length
-    || batch.kv?.some((r) => r.id === 'profile'));
+  return DATA_STORES.some((n) => batch[n]?.length) || !!batch.kv?.some((r) => r.id === 'profile');
 }
 
 /**
@@ -184,8 +187,8 @@ export function put<K extends StoreName>(store: K, value: Stores[K]): Promise<vo
 /** Sostituzione completa (import "Sostituisci"): conserva solo i metadati del dispositivo. */
 export async function replaceAll(batch: Batch): Promise<void> {
   const d = await openDb();
-  const t = d.transaction(['foods', 'entries', 'weights', 'recipes', 'routines', 'kv'], 'readwrite');
-  for (const n of ['foods', 'entries', 'weights', 'recipes', 'routines'] as const) t.objectStore(n).clear();
+  const t = d.transaction([...DATA_STORES, 'kv'], 'readwrite');
+  for (const n of DATA_STORES) t.objectStore(n).clear();
   t.objectStore('kv').delete('profile');
   for (const n of Object.keys(batch) as StoreName[]) {
     const s = t.objectStore(n);
@@ -197,7 +200,7 @@ export async function replaceAll(batch: Batch): Promise<void> {
 
 export async function clearAll(): Promise<void> {
   const d = await openDb();
-  const names: StoreName[] = ['foods', 'entries', 'weights', 'recipes', 'routines', 'kv', 'cache'];
+  const names: StoreName[] = [...DATA_STORES, 'kv', 'cache'];
   const t = d.transaction(names, 'readwrite');
   for (const n of names) t.objectStore(n).clear();
   await done(t);
