@@ -329,6 +329,9 @@ a { color: var(--accent); }
 .extra-note { font-size: .8125rem; margin-top: 8px; }
 .day-notice { margin-bottom: 14px; }
 .off-saved { margin-top: 12px; }
+.backup-notice { margin-top: 14px; }
+.backup-notice p { margin: 0; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
 /* ---- Testate delle viste */
 

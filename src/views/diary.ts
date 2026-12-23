@@ -11,6 +11,7 @@ import type { OptionalKey, Plan } from '../nutrition.js';
 import * as repo from '../repo.js';
 import { dailyTotals, dayState, sortedWeights, weekDates, weightAt } from '../stats.js';
 import { ICONS, h, icon, toast } from '../ui.js';
+import { backupNotice } from './backupExport.js';
 import { openQtySheet } from './qtySheet.js';
 import { openCopySheet, openWeightSheet } from './sheets.js';
 
@@ -23,12 +24,13 @@ interface MealBlock {
 
 export async function diaryView(date: string): Promise<HTMLElement> {
   const week = weekDates(date);
-  const [entries, profile, goals, weights, weekEntries] = await Promise.all([
+  const [entries, profile, goals, weights, weekEntries, notice] = await Promise.all([
     repo.entriesFor(date),
     repo.getProfile(),
     repo.listPastGoals(),
     repo.listWeights(),
     repo.entriesBetween(week[0], week[6]),
+    date === todayISO() ? backupNotice() : undefined,
   ]);
   const sorted = sortedWeights(weights);
   // Peso e obiettivo di quel giorno: i giorni passati non cambiano quando dimagrisci o cambi obiettivo.
@@ -45,6 +47,7 @@ export async function diaryView(date: string): Promise<HTMLElement> {
     weekStrip(date, week, dailyTotals(weekEntries), planFor),
     hero(totals, plan, meals, !!profile),
     weightRow(date, sorted),
+    notice,
     entries.length ? null : h('p', { class: 'day-hint' }, date > todayISO()
       ? 'Puoi già pianificare questo giorno: tocca Aggiungi su un pasto, oppure copia un giorno passato.'
       : 'Tocca Aggiungi su un pasto per registrare cosa hai mangiato.'),

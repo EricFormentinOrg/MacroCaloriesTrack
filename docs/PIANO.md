@@ -1,6 +1,6 @@
 # MacroCaloriesTrack: piano di implementazione
 
-Ultimo aggiornamento: 22 dicembre 2026.
+Ultimo aggiornamento: 23 dicembre 2026.
 
 ## Obiettivo
 
@@ -23,7 +23,7 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
 
 ## Architettura
 
-- **Hosting**: GitHub Pages, deploy da GitHub Actions (build, test unitari, e2e in Chromium headless shell, pubblicazione di `dist/`). Action fissate agli SHA dei commit, permessi dichiarati per job. Routing su hash (`#/diario/2026-11-11`), nessuna riscrittura lato server.
+- **Hosting**: GitHub Pages, deploy da GitHub Actions (build, test unitari, e2e in Chromium headless shell, pubblicazione di `dist/`). Dal 23 dicembre 2026 gli stessi test partono anche sulle pull request verso `main`, senza pubblicare. Action fissate agli SHA dei commit, permessi dichiarati per job. Routing su hash (`#/diario/2026-11-11`), nessuna riscrittura lato server.
 - **App**: PWA installabile su iPhone dalla schermata Home, service worker con tutti i file in cache, funzionamento completo offline.
 - **Sicurezza nel browser**:
   - CSP rigida via meta tag (GitHub Pages non permette header personalizzati): solo risorse dello stesso sito. Ogni dominio esterno futuro va aggiunto solo a `connect-src`.
@@ -164,6 +164,8 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
   - Un record al giorno: il primo cambio della giornata conserva l'obiettivo valido fino a ieri, i successivi non aggiungono niente. Sesso, data di nascita e altezza non sono storicizzati: una correzione vale per tutti i giorni.
   - Store IndexedDB `goals` (database versione 4), `goals.enc` su Dropbox, `goals` facoltativo nel backup. Verificato che la versione pubblicata prima di questa legge il backup nuovo e ignora sia il campo sia il file.
   - Limiti: i cambi fatti prima di questa versione, o da un dispositivo non aggiornato, non sono registrati. Due cambi in giorni diversi su due dispositivi non ancora sincronizzati possono attribuire ai giorni in mezzo l'obiettivo sbagliato.
+- [x] Test prima del merge (23/12/2026): il workflow `deploy.yml` parte anche sulle pull request verso `main`. Artefatto e pubblicazione solo su `main`; un gruppo di concorrenza per ramo, così una pull request non annulla una pubblicazione in corso.
+- [x] Promemoria mensile di backup (23/12/2026): nel diario di oggi, dopo 30 giorni dall'ultimo backup esportato da quel dispositivo (o dal primo uso), se c'è qualcosa da salvare. "Più tardi" lo rimanda di 7 giorni. Un foglio di condivisione chiuso senza salvare non conta. La data è in Impostazioni → Backup. Regole in `src/backupReminder.ts` (puro, testato), date in IndexedDB (`kv`: `backup-state`), mai nel backup né su Dropbox: ogni dispositivo ha il suo promemoria.
 - [ ] Lettura del codice a barre con Open Food Facts: per i confezionati è più affidabile dell'OCR.
 
 ## Limiti da accettare
@@ -191,6 +193,7 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
 - **Sincronizzazione**:
   - vince la modifica più recente per record (`updatedAt`): con gli orologi dei dispositivi sfasati, due modifiche quasi simultanee allo stesso record possono risolversi a favore di quella "sbagliata";
   - cambiare la passphrase non è ancora possibile (richiede di cifrare di nuovo tutti i file);
+  - il backup non annulla una cancellazione: "Unisci" tiene la cancellazione perché è più recente, e dopo "Sostituisci" la sync la riporta da Dropbox (verificato sul merge il 23/12/2026);
   - "Cancella tutti i dati" agisce solo sul dispositivo: ricollegando Dropbox i dati tornano;
   - "Importa → Sostituisci" su un dispositivo sincronizzato: alla sync successiva tornano i record remoti più recenti;
   - Dropbox vede nomi, dimensioni e date dei file (quali mesi hanno dati), mai il contenuto.

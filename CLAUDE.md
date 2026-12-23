@@ -12,7 +12,7 @@ MacroCaloriesTrack è un diario alimentare personale di Eric, ispirato a FatSecr
 - `npm run build`: pulisce `dist/`, compila `src/` in `dist/js/`, copia `public/` e scrive versione e precache nel service worker (`scripts/build.mjs`).
 - `npm test`: test unitari con `node --test` sui moduli compilati in `dist/js/`. Richiede prima la build.
 - `npm run serve`: server statico su http://localhost:8080.
-- `npm run e2e`: flusso completo (`flow.e2e.mjs`) e casi isolati (`cases.e2e.mjs [parte del nome]`) in Chromium. Playwright è già in `devDependencies` (versione esatta); il browser si scarica una volta con `npx playwright install chromium`. Gira anche in CI.
+- `npm run e2e`: flusso completo (`flow.e2e.mjs`) e casi isolati (`cases.e2e.mjs [parte del nome]`) in Chromium. Playwright è già in `devDependencies` (versione esatta); il browser si scarica una volta con `npx playwright install chromium`. Gira anche in CI, sulle pull request verso `main` (solo test) e su `main` (test e pubblicazione).
 
 Dopo ogni modifica: `npm run build && npm test`. Dopo modifiche alla UI esegui anche `npm run e2e`.
 
@@ -24,7 +24,7 @@ Dopo ogni modifica: `npm run build && npm test`. Dopo modifiche alla UI esegui a
   - `src/search.ts` (parole, singolare e plurale, pertinenza), `src/catalogNames.ts` (nomi di uso comune per la banca dati: solo lo stesso alimento con un altro nome, mai uno simile);
   - `src/goals.ts` (obiettivo valido in un giorno: `profileOn`, `planOn`; per calcolare l'obiettivo di un giorno del diario usa sempre `planOn`, mai `computePlan` sul profilo attuale);
   - `src/http.ts` (`fetchWithin`: fetch con tempo massimo, corpo compreso; ogni richiesta a un servizio esterno passa da qui);
-  - `src/crypto.ts`, `src/merge.ts`, `src/backup.ts`;
+  - `src/crypto.ts`, `src/merge.ts`, `src/backup.ts`, `src/backupReminder.ts` (quando mostrare il promemoria mensile; date in `kv`: `backup-state`, solo sul dispositivo);
   - `src/catalog.ts` (banca dati svizzera), `src/off.ts` (Open Food Facts: URL, validazione, limiti; Search-a-licious come riserva della ricerca per nome);
   - `src/dropbox.ts` (Dropbox: PKCE, URL, validazione delle risposte, classificazione degli errori);
   - `src/sync.ts` (motore di sincronizzazione con adattatori: meta, cifratura dei file, merge, conflitti; i file remoti sconosciuti sono ignorati, quindi un tipo di record nuovo va in un file nuovo, mentre un campo nuovo in un record esistente viene scartato dalle versioni precedenti e può andare perso);
@@ -44,7 +44,7 @@ Dopo ogni modifica: `npm run build && npm test`. Dopo modifiche alla UI esegui a
 - `src/dayWatch.ts`: avvisa quando cambia il giorno con l'app aperta.
 - `src/ui.ts`: helper `h()` e `svg()` (sempre `createElement`/`createElementNS`), icone, toast, fogli modali (`<dialog>`), controlli. `src/components.ts`: elementi condivisi.
 - `src/router.ts`: routing su hash. `src/nav.ts`: `refresh()` della vista corrente.
-- `src/views/*`: diario (settimana, peso, copia), andamento (`trends.ts`, grafici SVG), aggiunta, elenco alimenti, editor alimento, profilo, impostazioni (con `dropboxSettings.ts`, `aiSettings.ts` per il servizio da provare per primo, `geminiSettings.ts` e `openrouterSettings.ts`), foglio quantità, fogli di peso e copia (`sheets.ts`), stima del pasto da foto o descrizione con foglio di revisione condiviso (`dish.ts`), ricette (`recipes.ts`), routine con foglio di conferma e "Salva come routine" (`routines.ts`), parti comuni di ricette e routine: scelta dell'alimento e righe con quantità (`refs.ts`).
+- `src/views/*`: diario (settimana, peso, copia), andamento (`trends.ts`, grafici SVG), aggiunta, elenco alimenti, editor alimento, profilo, impostazioni (con `dropboxSettings.ts`, `aiSettings.ts` per il servizio da provare per primo, `geminiSettings.ts` e `openrouterSettings.ts`), esportazione del backup e promemoria nel diario (`backupExport.ts`), foglio quantità, fogli di peso e copia (`sheets.ts`), stima del pasto da foto o descrizione con foglio di revisione condiviso (`dish.ts`), ricette (`recipes.ts`), routine con foglio di conferma e "Salva come routine" (`routines.ts`), parti comuni di ricette e routine: scelta dell'alimento e righe con quantità (`refs.ts`).
 - `public/`: `index.html` (con la CSP), `sw.js`, `css/app.css`, font, icone, manifest, `data/alimenti-ch.json` (generato da `scripts/import-ch.mjs`, non modificarlo a mano).
 - `tests/*.test.mjs`: test unitari. `tests/e2e/flow.e2e.mjs`: flusso end-to-end di un utente; `tests/e2e/cases.e2e.mjs`: casi isolati (difetti corretti, sync, database), indipendenti e in parallelo; Open Food Facts (compreso Search-a-licious), Dropbox, Gemini e OpenRouter sono sempre simulati con `route`, mai chiamati davvero.
 

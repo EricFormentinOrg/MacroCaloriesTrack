@@ -374,6 +374,71 @@ const cases = {
     return s;
   },
 
+  'promemoria mensile di backup': async () => {
+    const s = await open({ at: '2026-12-23T12:00:00+01:00' });
+    const { page } = s;
+    const NOTICE = '.diary .backup-notice';
+    const since = (iso) => seed(page, { kv: [{ id: 'meta', deviceId: 'd1', createdAt: Date.parse(iso) }] });
+    const shown = async (hash = '#/') => {
+      await go(page, hash, '.diary .week-strip');
+      return page.locator(NOTICE).count();
+    };
+    await since('2026-11-01T10:00:00Z');
+    assert.equal(await shown(), 0, 'niente da salvare');
+    await seed(page, { foods: [food('f1', 'Pasta')], entries: [entry('e1', '2026-12-23')] });
+    await since('2026-12-01T10:00:00Z');
+    assert.equal(await shown(), 0, 'app in uso da meno di un mese');
+    await since('2026-11-01T10:00:00Z');
+    assert.equal(await shown('#/diario/2026-12-22'), 0, 'solo nel giorno di oggi');
+    assert.equal(await shown(), 1);
+    assert.match(await text(page, NOTICE), /^Da questo dispositivo non risulta nessun backup\./);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/promemoria.png` });
+    for (const b of await page.locator(`${NOTICE} button`).all()) assert.ok((await b.boundingBox()).height >= 44, 'bersaglio di almeno 44 px');
+
+    // Rimandato: torna dopo una settimana.
+    await page.click(`${NOTICE} button:has-text("Più tardi")`);
+    await page.waitForSelector(NOTICE, { state: 'detached' });
+    await page.clock.fastForward(6 * 86_400_000);
+    assert.equal(await shown(), 0);
+    await page.clock.fastForward(86_400_000);
+    assert.equal(await shown(), 1);
+
+    // iPhone: foglio di condivisione chiuso senza salvare, il promemoria resta. Poi salvato.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'iPhone', configurable: true });
+      navigator.canShare = () => true;
+      navigator.share = (d) => {
+        window.shared = d.files[0].name;
+        return window.accept ? Promise.resolve() : Promise.reject(new DOMException('annullato', 'AbortError'));
+      };
+    });
+    const marks = async () => (await all(page, 'kv')).find((r) => r.id === 'backup-state');
+    await page.click(`${NOTICE} button:has-text("Esporta backup")`);
+    await page.waitForSelector(`${NOTICE} button:has-text("Esporta backup"):enabled`);
+    assert.equal(await page.evaluate(() => window.shared), 'macro-backup-2026-12-30.json');
+    assert.equal((await marks()).lastExport, undefined, 'annullato: non è un backup');
+    await page.evaluate(() => { window.accept = true; });
+    await page.click(`${NOTICE} button:has-text("Esporta backup")`);
+    await page.waitForSelector('#toast:has-text("Backup esportato")');
+    await page.waitForSelector(NOTICE, { state: 'detached' });
+
+    await go(page, '#/impostazioni', '.settings');
+    assert.match(await text(page, '.settings'), /Ultimo backup da questo dispositivo: 30 dicembre 2026\./);
+    await page.clock.fastForward(30 * 86_400_000);
+    assert.equal(await shown(), 1, 'un mese dopo');
+    assert.match(await text(page, NOTICE), /^Ultimo backup da questo dispositivo: 30 dicembre 2026\./);
+
+    // Computer: download, dalle Impostazioni.
+    await page.evaluate(() => { Object.defineProperty(navigator, 'userAgent', { value: 'Chrome', configurable: true }); });
+    await go(page, '#/impostazioni', '.settings');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.settings button:has-text("Esporta backup")')]);
+    assert.equal(dl.suggestedFilename(), 'macro-backup-2027-01-29.json');
+    await page.waitForSelector('.settings p:has-text("Ultimo backup da questo dispositivo: 29 gennaio 2027.")');
+    assert.equal(await shown(), 0);
+    assert.doesNotMatch(await page.evaluate(async () => JSON.stringify(await (await import('/js/repo.js')).exportAll())), /lastExport|snoozedAt/, 'le date restano sul dispositivo');
+    return s;
+  },
+
   'un salvataggio rifiutato si vede': async () => {
     const s = await open({ batch: { foods: [food('f1', 'Pasta')] } });
     const { page } = s;

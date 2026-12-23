@@ -1,4 +1,5 @@
 // IndexedDB senza dipendenze. Fonte primaria dei dati sul dispositivo.
+import type { BackupMarks } from './backupReminder.js';
 import type { Entry, Food, PastGoal, Profile, Recipe, Routine, Weight } from './model.js';
 
 export interface Meta {
@@ -50,6 +51,11 @@ export interface AiPrefs {
   first: 'gemini' | 'openrouter';
 }
 
+/** Ultimo backup esportato da questo dispositivo e pausa del promemoria: come le chiavi, non esce da qui. */
+export interface BackupState extends BackupMarks {
+  id: 'backup-state';
+}
+
 /** Chiave AES della sincronizzazione: CryptoKey non estraibile, mai la passphrase. */
 export interface SyncKeyRecord {
   id: 'sync-key';
@@ -81,7 +87,7 @@ export interface Stores {
   recipes: Recipe;
   routines: Routine;
   goals: PastGoal;
-  kv: Profile | Meta | DropboxAuth | DropboxPending | SyncKeyRecord | SyncStateRecord | GeminiSettings | OpenRouterSettings | AiPrefs;
+  kv: Profile | Meta | DropboxAuth | DropboxPending | SyncKeyRecord | SyncStateRecord | GeminiSettings | OpenRouterSettings | AiPrefs | BackupState;
   cache: CacheRecord;
 }
 

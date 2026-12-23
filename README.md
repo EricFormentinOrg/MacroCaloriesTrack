@@ -37,7 +37,7 @@ npm run build && npm run e2e
 1. Crea un repository su GitHub e carica il contenuto di questa cartella sul branch `main`. Con il piano GitHub gratuito, Pages richiede un repository pubblico: il codice è visibile, i tuoi dati no, perché non stanno mai nel repository.
 2. `package-lock.json` è nel repository: la CI installa con `npm ci`, quindi esattamente le versioni del lockfile.
 3. Su GitHub apri **Settings → Pages** e in **Build and deployment** scegli **GitHub Actions** come sorgente.
-4. A ogni push su `main` il workflow `.github/workflows/deploy.yml` compila, esegue test unitari ed end-to-end e pubblica solo se passano. L'indirizzo è https://ericformentinorg.github.io/MacroCaloriesTrack/. Le action del workflow sono fissate allo SHA del commit: per aggiornarle va cambiato lo SHA, non solo il numero di versione.
+4. A ogni push su `main` il workflow `.github/workflows/deploy.yml` compila, esegue test unitari ed end-to-end e pubblica solo se passano. Sulle pull request verso `main` esegue gli stessi test senza pubblicare. L'indirizzo è https://ericformentinorg.github.io/MacroCaloriesTrack/. Le action del workflow sono fissate allo SHA del commit: per aggiornarle va cambiato lo SHA, non solo il numero di versione.
 
 ## Installazione su iPhone
 
@@ -57,7 +57,9 @@ Si calcola in **Profilo** da peso, età, altezza, attività e obiettivo, oppure 
 - **Unisci**: tiene la versione più recente di ogni record.
 - **Sostituisci**: cancella i dati del dispositivo e li sostituisce con quelli del file.
 
-Senza la sincronizzazione con Dropbox, il backup è l'unico modo per non perdere dati se cambi dispositivo.
+Dopo 30 giorni senza un backup esportato da quel dispositivo, il diario te lo ricorda; **Più tardi** rimanda di una settimana. La data dell'ultimo è in **Impostazioni → Backup**.
+
+Senza la sincronizzazione con Dropbox, il backup è l'unico modo per non perdere dati se cambi dispositivo. Non serve invece ad annullare una cancellazione: con **Unisci** resta valida la modifica più recente, cioè la cancellazione, e dopo **Sostituisci** la sincronizzazione la riporta.
 
 ## Sicurezza
 

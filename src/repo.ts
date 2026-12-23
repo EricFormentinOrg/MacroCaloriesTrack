@@ -1,5 +1,7 @@
 import { assertValid } from './backup.js';
 import type { BackupData } from './backup.js';
+import { isBackupDue } from './backupReminder.js';
+import type { BackupMarks } from './backupReminder.js';
 import { todayISO } from './dates.js';
 import * as db from './db.js';
 import { closedGoal } from './goals.js';
@@ -370,6 +372,25 @@ export async function exportAll(): Promise<BackupData> {
 }
 
 const count = (b: db.Batch): number => Object.values(b).reduce((n, list) => n + (list?.length ?? 0), 0);
+
+/** Ultimo backup da questo dispositivo e pausa del promemoria. */
+export async function backupMarks(): Promise<BackupMarks> {
+  return ((await db.get('kv', 'backup-state')) as db.BackupState | undefined) ?? {};
+}
+
+export const markBackupExported = (): Promise<void> => db.put('kv', { id: 'backup-state', lastExport: now() });
+
+export async function snoozeBackup(): Promise<void> {
+  await db.put('kv', { ...(await backupMarks()), id: 'backup-state', snoozedAt: now() });
+}
+
+/** Il promemoria di backup va mostrato: è passato un mese e c'è qualcosa da salvare. */
+export async function backupDue(today: string): Promise<boolean> {
+  const [marks, meta] = await Promise.all([backupMarks(), ensureMeta()]);
+  if (!isBackupDue(marks, meta.createdAt, today)) return false;
+  const [entries, foods, recipes, weights] = await Promise.all([db.recentEntries(1), db.getAll('foods'), db.getAll('recipes'), db.getAll('weights')]);
+  return !!(entries.length || foods.length || recipes.length || weights.length);
+}
 
 /** Restituisce il numero di record scritti. */
 export async function importData(data: BackupData, mode: 'merge' | 'replace'): Promise<number> {

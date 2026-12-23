@@ -1,4 +1,4 @@
-import { buildBackup, countAlive, diaryCSV, parseBackup } from '../backup.js';
+import { countAlive, diaryCSV, parseBackup } from '../backup.js';
 import type { BackupData } from '../backup.js';
 import { todayISO } from '../dates.js';
 import { fmtInt } from '../format.js';
@@ -8,31 +8,10 @@ import { clearOffCache, loadCatalog } from '../sources.js';
 import { confirmSheet, h, openSheet, toast } from '../ui.js';
 import { VERSION } from '../version.js';
 import { aiSection } from './aiSettings.js';
+import { exportBackup, lastBackupText, saveFile } from './backupExport.js';
 import { dropboxSection } from './dropboxSettings.js';
 import { geminiSection } from './geminiSettings.js';
 import { openRouterSection } from './openrouterSettings.js';
-
-const isAppleMobile = (): boolean =>
-  /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
-
-/** Su iPhone il foglio di condivisione permette di salvare in File o Dropbox; altrove, download classico. */
-async function saveFile(name: string, mime: string, content: string): Promise<void> {
-  const file = new File([content], name, { type: mime });
-  if (isAppleMobile() && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] });
-      return;
-    } catch (e) {
-      if ((e as DOMException).name === 'AbortError') return;
-    }
-  }
-  const url = URL.createObjectURL(file);
-  const a = h('a', { href: url, download: name });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
 
 const plural = (n: number, one: string, many: string): string => `${fmtInt(n)} ${n === 1 ? one : many}`;
 
@@ -90,14 +69,14 @@ async function sourcesSection(): Promise<HTMLElement> {
 }
 
 export async function settingsView(): Promise<HTMLElement> {
-  const [statusText, sources, dropbox, ai, gemini, openrouter] = await Promise.all([
-    storageStatus(), sourcesSection(), dropboxSection(), aiSection(), geminiSection(), openRouterSection(),
+  const [statusText, sources, dropbox, ai, gemini, openrouter, backupText] = await Promise.all([
+    storageStatus(), sourcesSection(), dropboxSection(), aiSection(), geminiSection(), openRouterSection(), lastBackupText(),
   ]);
+  const lastBackup = h('p', { class: 'muted' }, backupText);
   const status = h('p', { class: 'muted' }, statusText);
 
   async function exportJSON(): Promise<void> {
-    const data = await repo.exportAll();
-    await saveFile(`macro-backup-${todayISO()}.json`, 'application/json', JSON.stringify(buildBackup(data)));
+    if (await exportBackup()) lastBackup.textContent = await lastBackupText();
   }
 
   async function exportCSV(): Promise<void> {
@@ -199,6 +178,7 @@ export async function settingsView(): Promise<HTMLElement> {
     h('section', { class: 'section' },
       h('h2', null, 'Backup'),
       h('p', null, 'Il backup JSON contiene tutti i dati in chiaro e serve per passare a un altro dispositivo. Conservalo in un posto sicuro.'),
+      lastBackup,
       h('div', { class: 'stack' },
         h('button', { type: 'button', class: 'btn btn-secondary', onClick: exportJSON }, 'Esporta backup'),
         h('button', { type: 'button', class: 'btn btn-secondary', onClick: () => fileInput.click() }, 'Importa backup'),
