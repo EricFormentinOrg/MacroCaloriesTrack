@@ -50,6 +50,8 @@ npm run build && npm run e2e
 
 Si calcola in **Profilo** da peso, età, altezza, attività e obiettivo, oppure si imposta a mano. Se lo cambi vale da oggi: i giorni passati, nel diario e in Andamento, restano confrontati con l'obiettivo e il peso di allora.
 
+In fondo al diario, **Altri valori del giorno** si apre con un tocco e mostra fibre, zuccheri, grassi saturi e sale con la quota giornaliera: quanto manca, quanto resta o di quanto sei oltre. Sono riferimenti per adulti sani (LARN, EFSA, OMS), non indicazioni mediche.
+
 ## Backup
 
 **Impostazioni → Esporta backup** produce un file JSON con tutti i dati in chiaro. Su iPhone si apre il foglio di condivisione, da cui puoi salvare in File o in Dropbox. **Importa backup** mostra cosa contiene il file e ti fa scegliere:

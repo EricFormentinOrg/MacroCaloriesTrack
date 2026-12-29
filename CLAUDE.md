@@ -23,6 +23,7 @@ Dopo ogni modifica: `npm run build && npm test`. Dopo modifiche alla UI esegui a
   - `src/dates.ts`, `src/format.ts` (compresi minimo e arrotondamento delle quantità: `MIN_QTY`, `roundQty`), `src/nutrition.ts`;
   - `src/search.ts` (parole, singolare e plurale, pertinenza), `src/catalogNames.ts` (nomi di uso comune per la banca dati: solo lo stesso alimento con un altro nome, mai uno simile);
   - `src/goals.ts` (obiettivo valido in un giorno: `profileOn`, `planOn`; per calcolare l'obiettivo di un giorno del diario usa sempre `planOn`, mai `computePlan` sul profilo attuale);
+  - `src/guidelines.ts` (quote giornaliere di fibre, zuccheri, saturi e sale, e quanto manca o eccede; fonti in `docs/PIANO.md`);
   - `src/http.ts` (`fetchWithin`: fetch con tempo massimo, corpo compreso; ogni richiesta a un servizio esterno passa da qui);
   - `src/crypto.ts`, `src/merge.ts`, `src/backup.ts`, `src/backupReminder.ts` (quando mostrare il promemoria mensile; date in `kv`: `backup-state`, solo sul dispositivo);
   - `src/catalog.ts` (banca dati svizzera), `src/off.ts` (Open Food Facts: URL, validazione, limiti; Search-a-licious come riserva della ricerca per nome);

@@ -2,12 +2,13 @@ import { macroMini } from '../components.js';
 import { addDays, dayTitle, isISODate, longDate, plainDate, todayISO } from '../dates.js';
 import { fmt1, fmtG, fmtInt, fmtQty } from '../format.js';
 import { planOn } from '../goals.js';
+import { REFERENCE_KCAL, guidelineGap, guidelines } from '../guidelines.js';
 import { MEALS, estimateLabel } from '../model.js';
 import type { Entry, Meal, Nutrients, Targets, Weight } from '../model.js';
 import { refresh } from '../nav.js';
 import { recipeServing } from '../recipe.js';
 import { entryNutrients, partialTotal, sum } from '../nutrition.js';
-import type { OptionalKey, Plan } from '../nutrition.js';
+import type { Plan } from '../nutrition.js';
 import * as repo from '../repo.js';
 import { dailyTotals, dayState, sortedWeights, weekDates, weightAt } from '../stats.js';
 import { ICONS, h, icon, toast } from '../ui.js';
@@ -52,7 +53,7 @@ export async function diaryView(date: string): Promise<HTMLElement> {
       ? 'Puoi già pianificare questo giorno: tocca Aggiungi su un pasto, oppure copia un giorno passato.'
       : 'Tocca Aggiungi su un pasto per registrare cosa hai mangiato.'),
     ...meals.map((m) => mealSection(date, m)),
-    entries.length ? extra(entries) : null,
+    entries.length ? extra(entries, plan) : null,
     entries.length
       ? h('button', { type: 'button', class: 'btn btn-quiet btn-inline copy-day', onClick: () => void openCopySheet({ entries, from: date }) }, icon(ICONS.copy), 'Copia il giorno')
       : null,
@@ -256,19 +257,29 @@ async function editEntry(e: Entry): Promise<void> {
   toast('Voce salvata');
 }
 
-const EXTRA: ReadonlyArray<[string, OptionalKey]> = [['Fibre', 'fiber'], ['Zuccheri', 'sugars'], ['Grassi saturi', 'satFat'], ['Sale', 'salt']];
-
-/** Nutrienti facoltativi: se qualche voce non li riporta la somma è un minimo, e si dice quante voci mancano. */
-function extra(entries: Entry[]): HTMLElement {
+/**
+ * Nutrienti facoltativi con la quota del giorno, chiusi in fondo al diario. Se qualche voce non li riporta la somma
+ * è un minimo, e si dice quante voci mancano.
+ */
+function extra(entries: Entry[], plan: Plan | undefined): HTMLElement {
   const list = entries.map(entryNutrients);
-  const rows = EXTRA.map(([label, key]) => ({ label, ...partialTotal(list, key) }));
+  const kcal = plan?.targets.kcal || REFERENCE_KCAL;
+  const rows = guidelines(kcal).map((g) => {
+    const total = partialTotal(list, g.key);
+    return { ...g, ...total, gap: guidelineGap(g, total) };
+  });
   const text = (r: { value?: number; missing: number }): string =>
     r.value === undefined ? 'non indicato'
       : !r.missing ? `${fmtG(r.value)} g`
         : `almeno ${fmtG(r.value)} g (${r.missing === 1 ? '1 voce' : `${r.missing} voci`} senza dato)`;
   return h('details', { class: 'extra' },
     h('summary', null, 'Altri valori del giorno'),
-    h('dl', null, ...rows.flatMap((r) => [h('dt', null, r.label), h('dd', null, text(r))])),
+    h('dl', null, ...rows.flatMap((r) => [
+      h('dt', null, r.label, h('span', { class: 'extra-ref' }, `${r.kind === 'min' ? 'obiettivo' : 'limite'} ${fmtInt(r.grams)} g`)),
+      h('dd', null, text(r), r.gap ? h('span', { class: `extra-ref${r.gap.over ? ' over' : ''}` }, r.gap.text) : null),
+    ])),
     rows.some((r) => r.missing) ? h('p', { class: 'muted extra-note' }, 'Fibre, zuccheri, saturi e sale sono facoltativi: dove mancano, il totale vero è uguale o più alto.') : null,
+    h('p', { class: 'muted extra-note' },
+      `Quote per adulti sani. Zuccheri (anche di frutta e latte) fino al 15% e saturi fino al 10% di ${fmtInt(kcal)} kcal, ${plan ? 'l’obiettivo di questo giorno' : 'il riferimento delle etichette, finché non hai un obiettivo'}. Fibre e sale non dipendono dalle calorie. Fonti: LARN, EFSA, OMS.`),
   );
 }

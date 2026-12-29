@@ -274,9 +274,42 @@ const cases = {
     await go(s.page, '#/diario/2026-12-22', '.extra');
     await s.page.click('.extra summary');
     const t = await text(s.page, '.extra dl');
-    assert.match(t, /Fibre almeno 3 g \(1 voce senza dato\)/);
-    assert.match(t, /Zuccheri non indicato/);
-    assert.match(t, /Sale 1,5 g/);
+    assert.match(t, /Fibre ?obiettivo 25 g ?almeno 3 g \(1 voce senza dato\) ?mancano al massimo 22 g/);
+    assert.match(t, /Zuccheri ?limite 75 g ?non indicato ?Grassi/);
+    assert.match(t, /Sale ?limite 5 g ?1,5 g ?restano 3,5 g/);
+    assert.match(await text(s.page, '.extra'), /10% di 2000 kcal, il riferimento delle etichette/);
+    return s;
+  },
+
+  'altri valori del giorno: quote sull’obiettivo': async () => {
+    const s = await open({ at: '2026-12-22T12:00:00+01:00' });
+    const { page } = s;
+    const profile = {
+      id: 'profile', updatedAt: 1, sex: 'm', birthDate: '1985-05-05', heightCm: 180, activity: 1.375, goal: 'maintain', rateKgWeek: 0.5,
+      proteinPerKg: 1.8, fatPct: 30, manual: true, manualTargets: { kcal: 1600, protein: 120, carbs: 160, fat: 53 },
+    };
+    await seed(page, {
+      kv: [profile],
+      weights: [{ id: '2026-12-01', date: '2026-12-01', kg: 80, updatedAt: 1 }],
+      entries: [entry('e1', '2026-12-22', { per100: per({ fiber: 26, sugars: 12, satFat: 1.5, salt: 7.2 }) })],
+    });
+    await go(page, '#/diario/2026-12-22', '.extra');
+    assert.equal(await page.locator('.extra').getAttribute('open'), null, 'chiuso finché non lo apri');
+    assert.equal(await page.locator('.extra dl').isVisible(), false);
+    assert.ok((await page.locator('.extra summary').boundingBox()).height >= 44, 'bersaglio di almeno 44 px');
+    await page.click('.extra summary');
+    const t = await text(page, '.extra dl');
+    assert.match(t, /Fibre ?obiettivo 25 g ?26 g ?obiettivo raggiunto/);
+    assert.match(t, /Zuccheri ?limite 60 g ?12 g ?restano 48 g/);
+    assert.match(t, /Grassi saturi ?limite 18 g ?1,5 g ?restano 16,5 g/);
+    assert.match(t, /Sale ?limite 5 g ?7,2 g ?oltre di 2,2 g/);
+    assert.deepEqual(await page.locator('.extra .over').allTextContents(), ['oltre di 2,2 g']);
+    assert.match(await text(page, '.extra'), /10% di 1600 kcal, l’obiettivo di questo giorno/);
+    if (process.env.SHOTS) {
+      await page.locator('.extra').scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.screenshot({ path: `${process.env.SHOTS}/quote.png` });
+    }
     return s;
   },
 

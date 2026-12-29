@@ -1,6 +1,6 @@
 # MacroCaloriesTrack: piano di implementazione
 
-Ultimo aggiornamento: 23 dicembre 2026.
+Ultimo aggiornamento: 29 dicembre 2026.
 
 ## Obiettivo
 
@@ -166,6 +166,11 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
   - Limiti: i cambi fatti prima di questa versione, o da un dispositivo non aggiornato, non sono registrati. Due cambi in giorni diversi su due dispositivi non ancora sincronizzati possono attribuire ai giorni in mezzo l'obiettivo sbagliato.
 - [x] Test prima del merge (23/12/2026): il workflow `deploy.yml` parte anche sulle pull request verso `main`. Artefatto e pubblicazione solo su `main`; un gruppo di concorrenza per ramo, così una pull request non annulla una pubblicazione in corso.
 - [x] Promemoria mensile di backup (23/12/2026): nel diario di oggi, dopo 30 giorni dall'ultimo backup esportato da quel dispositivo (o dal primo uso), se c'è qualcosa da salvare. "Più tardi" lo rimanda di 7 giorni. Un foglio di condivisione chiuso senza salvare non conta. La data è in Impostazioni → Backup. Regole in `src/backupReminder.ts` (puro, testato), date in IndexedDB (`kv`: `backup-state`), mai nel backup né su Dropbox: ogni dispositivo ha il suo promemoria.
+- [x] Quote giornaliere di fibre, zuccheri, saturi e sale (29/12/2026): in fondo al diario, in "Altri valori del giorno", chiuso finché non lo apri. Per ogni valore la quota e quanto manca, quanto resta o di quanto si è oltre. Regole in `src/guidelines.ts` (puro, testato); nessun dato nuovo salvato.
+  - Quote per adulti sani: fibre almeno 25 g; zuccheri totali fino al 15% e saturi fino al 10% delle calorie obiettivo di quel giorno (2000 kcal, come sulle etichette UE, senza obiettivo); sale fino a 5 g.
+  - Fonti: fibre EFSA 2010 e LARN IV revisione (25 g anche sotto le 2000 kcal); zuccheri e saturi LARN 2024; sale OMS (2 g di sodio) e LARN 2024; 2000 kcal Reg. UE 1169/2011, allegato XIII. Verificate il 29/12/2026 sui risultati di ricerca, non aprendo i documenti originali: i siti non erano raggiungibili dall'ambiente di sviluppo. Il valore delle fibre nella V revisione dei LARN (2024) non è stato trovato.
+  - Le percentuali sulle etichette UE usano altri riferimenti (su 2000 kcal: zuccheri 90 g, saturi 20 g, sale 6 g), quindi non coincidono con queste quote.
+  - Limiti: sopra i 65 anni i LARN 2024 indicano meno sodio (1,6 g, circa 4 g di sale), non gestito; per i minori le quote non valgono. Se una voce non riporta il dato, il testo dice "al massimo" o "almeno".
 - [ ] Lettura del codice a barre con Open Food Facts: per i confezionati è più affidabile dell'OCR.
 
 ## Limiti da accettare
