@@ -88,12 +88,17 @@ export interface PartialTotal {
   missing: number;
 }
 
+/** Valore di un nutriente, o undefined se la voce non lo riporta. */
+export function knownValue(n: Nutrients, key: NutrientKey): number | undefined {
+  // Gli zuccheri fanno parte dei carboidrati e i saturi dei grassi: se il totale è zero, il dato si sa.
+  return n[key] ?? ((key === 'sugars' && n.carbs === 0) || (key === 'satFat' && n.fat === 0) ? 0 : undefined);
+}
+
 export function partialTotal(list: ReadonlyArray<Nutrients>, key: OptionalKey): PartialTotal {
   let value: number | undefined;
   let missing = 0;
   for (const n of list) {
-    // Gli zuccheri fanno parte dei carboidrati e i saturi dei grassi: se il totale è zero, il dato si sa.
-    const known = n[key] ?? ((key === 'sugars' && n.carbs === 0) || (key === 'satFat' && n.fat === 0) ? 0 : undefined);
+    const known = knownValue(n, key);
     if (known === undefined) missing++;
     else value = (value ?? 0) + known;
   }

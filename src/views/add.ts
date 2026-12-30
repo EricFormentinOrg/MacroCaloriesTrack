@@ -2,23 +2,27 @@ import { catalogFood, rankFood, searchCatalog } from '../catalog.js';
 import type { Catalog, CatalogItem } from '../catalog.js';
 import { catalogSub, foodRow, itemRow, matchesFood, per100Label } from '../components.js';
 import type { FavToggle } from '../components.js';
-import { addDays, dayTitle, longDate } from '../dates.js';
+import { addDays, dayTitle, longDate, todayISO } from '../dates.js';
 import { onDayChange } from '../dayWatch.js';
-import { fmtInt, fmtQty } from '../format.js';
-import { HISTORY_DAYS, estimateIdPrefix, mealHistory } from '../mealHistory.js';
+import { fmtG, fmtInt, fmtQty } from '../format.js';
+import { planOn } from '../goals.js';
+import { estimateIdPrefix, mealHistory } from '../mealHistory.js';
 import type { FoodHabit, PastMeal } from '../mealHistory.js';
 import { estimateLabel, mealLabel } from '../model.js';
 import type { Entry, EntryServing, Food, Meal, Nutrients, Recipe, Routine, Serving, Unit } from '../model.js';
 import { isBarcode, offFood, reviewNotes } from '../off.js';
 import type { OffProduct } from '../off.js';
 import { refresh } from '../nav.js';
+import { scale } from '../nutrition.js';
 import * as repo from '../repo.js';
 import { makeLookup, recipeAsFood } from '../recipe.js';
 import type { Lookup } from '../recipe.js';
 import { matchesText, rank, tokens } from '../search.js';
+import { sortedWeights } from '../stats.js';
 import { OffError, loadCatalog, productOff, searchOff } from '../sources.js';
 import { ICONS, h, icon, toast } from '../ui.js';
 import type { Child } from '../ui.js';
+import { FIT_HISTORY_DAYS, mealBudget, whatFits } from '../whatFits.js';
 import { openDishPhoto, openDishText } from './dish.js';
 import { setPendingDraft, setPendingName } from './foodEdit.js';
 import { openQtySheet } from './qtySheet.js';
@@ -44,13 +48,20 @@ const when = (d: string): string => {
 type Initial = { qty: number; serving?: EntryServing };
 
 export async function addView(date: string, meal: Meal, openFoodId?: string): Promise<HTMLElement> {
-  const [initialFoods, recent, recipes, routines, past] = await Promise.all([
+  const [initialFoods, recent, recipes, routines, past, today, profile, goals, weights] = await Promise.all([
     repo.listFoods(),
     repo.recentUsage(30),
     repo.listRecipes(),
     repo.listRoutines(),
-    repo.entriesBetween(addDays(date, -HISTORY_DAYS), addDays(date, -1)),
+    repo.entriesBetween(addDays(date, -FIT_HISTORY_DAYS), addDays(date, -1)),
+    repo.entriesFor(date),
+    repo.getProfile(),
+    repo.listPastGoals(),
+    repo.listWeights(),
   ]);
+  const plan = planOn(profile, goals, sortedWeights(weights), date);
+  /** Voci del giorno, comprese quelle aggiunte da questa schermata. */
+  const dayEntries = [...today];
   // Stesso pasto nei giorni scorsi: chi mangia spesso le stesse cose le ritrova in cima.
   const usual = mealHistory(past, meal, date);
   let foods = initialFoods;
@@ -159,6 +170,13 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     });
   }
 
+  /** Valori correnti di un alimento o di una ricetta dello storico; senza, quelli registrati nella voce. */
+  function habitPer100(x: FoodHabit): Nutrients {
+    const f = byId.get(x.key);
+    const r = f ? undefined : recipeById.get(x.key);
+    return f ? f.per100 : r ? recipeAsFood(r, lookup).per100 : x.last.per100;
+  }
+
   /** Alimento mangiato a questo pasto nei giorni scorsi, con l'ultima quantità. */
   function habitRow(x: FoodHabit): HTMLElement {
     const e = x.last;
@@ -170,29 +188,69 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     return itemRow({
       title: e.name,
       sub: [kind, e.brand, `${times}, l’ultima ${when(e.date)}: ${fmtQty(e)}`].filter(Boolean).join(', '),
-      per100: f ? f.per100 : r ? recipeAsFood(r, lookup).per100 : e.per100,
+      per100: habitPer100(x),
       onPick: () => void pickHabit(x),
       fav: f ? favOf(f) : undefined,
     });
   }
 
   /** Pasto intero di un giorno scorso, da aggiungere tutto insieme. */
-  function pastMealRow(m: PastMeal): HTMLElement {
+  function pastMealRow(m: PastMeal, title = `${dayTitle(m.date)}, ${fmtInt(m.kcal)} kcal`): HTMLElement {
     const names = m.entries.map((e) => e.name).join(', ');
     const again = m.repeats === 0 ? '' : m.repeats === 1 ? ' Uguale anche un altro giorno.' : ` Uguale anche altri ${m.repeats} giorni.`;
-    const day = dayTitle(m.date);
     return h('li', { class: 'past-meal' },
       h('span', { class: 'past-meal-main' },
-        h('span', { class: 'row-title' }, `${day}, ${fmtInt(m.kcal)} kcal`),
+        h('span', { class: 'row-title' }, title),
         h('span', { class: 'row-sub' }, `${names}.${again}`),
       ),
       h('button', {
         type: 'button',
         class: 'btn btn-secondary past-meal-add',
-        'aria-label': `Aggiungi tutto: ${mealLabel(meal).toLowerCase()} di ${when(m.date)}`,
+        'aria-label': `Aggiungi tutto: ${mealLabel(m.entries[0].meal).toLowerCase()} di ${when(m.date)}`,
         onClick: () => void addPastMeal(m),
       }, 'Aggiungi tutto'),
     );
+  }
+
+  const fitBox = h('details', { class: 'res-group fit', 'data-src': 'fit' });
+
+  /** "Cosa ci sta ancora": chiuso finché non lo apri; si aggiorna quando aggiungi qualcosa da qui. */
+  function paintFit(): void {
+    // Nei giorni passati si registra ciò che si è mangiato: non c'è niente da scegliere.
+    const b = plan && date >= todayISO() ? mealBudget(plan.targets, dayEntries, past, meal) : undefined;
+    const r = b && b.left.kcal > 0 ? whatFits(b, dayEntries, past, meal, date, (x) => scale(habitPer100(x), x.last.qty)) : undefined;
+    fitBox.hidden = !r?.candidates;
+    if (!b || !r?.candidates) return;
+    const amounts = (a: { kcal: number; protein: number }): string => `${fmtInt(a.kcal)} kcal${a.protein >= 0.5 ? ` e ${fmtInt(a.protein)} g di proteine` : ''}`;
+    const usually = (ms: ReadonlyArray<Meal>, or: string): string => ms.map((m) => MEAL_PREP[m]).join(` ${or} `);
+    const room = b.kcal >= 1;
+    const text = [
+      `Restano ${amounts(b.left)}.`,
+      b.left.protein < 0.5 ? 'Le proteine del giorno ci sono già.' : '',
+      !b.reserved.length ? '' : room
+        ? `Tolto quello che mangi di solito ${usually(b.reserved, 'e')}, qui ci stanno circa ${amounts(b)}.`
+        : `Quello che mangi di solito ${usually(b.reserved, 'e')} le occupa tutte.`,
+    ].filter(Boolean).join(' ');
+    const rows = [
+      ...r.foods.map((x) => itemRow({
+        title: x.item.last.name,
+        sub: `${fmtQty(x.item.last)}: ${fmtInt(x.kcal)} kcal, ${fmtG(x.protein)} g di proteine`,
+        onPick: () => void pickHabit(x.item),
+      })),
+      ...r.meals.map((x) => pastMealRow(x.item, `${mealLabel(x.item.entries[0].meal)} di ${when(x.item.date)}, ${fmtInt(x.kcal)} kcal, ${fmtG(x.protein)} g di proteine`)),
+    ];
+    const twins: Meal[] = meal === 'lunch' || meal === 'dinner' ? ['lunch', 'dinner'] : [meal];
+    fitBox.replaceChildren(
+      h('summary', null, 'Cosa ci sta ancora', h('span', { class: 'fit-room' }, room ? `${b.reserved.length ? 'circa ' : ''}${fmtInt(b.kcal)} kcal` : 'niente spazio')),
+      h('p', { class: 'muted' }, text),
+      ...(rows.length ? [list(rows)] : room ? [h('p', { class: 'empty' }, `Niente di quello che mangi di solito ${usually(twins, 'o')} sta in ${fmtInt(b.kcal)} kcal.`)] : []),
+    );
+  }
+
+  /** Voce aggiunta restando in questa schermata: cambia quello che resta. */
+  function noted(e: Entry): void {
+    dayEntries.push(e);
+    paintFit();
   }
 
   const habitMatches = (x: FoodHabit, toks: ReadonlyArray<string>): boolean => {
@@ -249,9 +307,11 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     const blocks: Node[] = [];
     const habitTitle = `Mangiati ${MEAL_PREP[meal]} di recente`;
     if (!toks.length) {
+      paintFit();
+      blocks.push(fitBox);
       if (routines.length) blocks.push(group('routines', 'Routine', list(routines.map(routineRow))));
       if (usual.foods.length) blocks.push(group('habit', habitTitle, list(usual.foods.map(habitRow))));
-      if (usual.meals.length) blocks.push(group('past-meals', `${MEAL_PLURAL[meal]} dei giorni scorsi`, list(usual.meals.map(pastMealRow))));
+      if (usual.meals.length) blocks.push(group('past-meals', `${MEAL_PLURAL[meal]} dei giorni scorsi`, list(usual.meals.map((m) => pastMealRow(m)))));
       const favs: Array<Food | Recipe> = [...recipes.filter((r) => r.favorite), ...foods.filter((f) => f.favorite)];
       if (favs.length) blocks.push(group('fav', 'Preferiti', mixedList(favs)));
       // Senza ripetere quelli già proposti per questo pasto.
@@ -310,6 +370,7 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
   async function addFood(f: Food, res: { meal: Meal; qty: number; serving?: EntryServing }): Promise<void> {
     const e = await repo.addEntry(date, res.meal, f, res.qty, res.serving);
     recent.set(f.id, e);
+    noted(e);
     toast(`Aggiunto a ${mealLabel(res.meal)}`);
   }
 
@@ -322,6 +383,7 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     if (!res || res === 'delete') return;
     const [e] = await repo.addEntries([{ date, meal: res.meal, foodId: r.id, name: r.name, unit: 'g', qty: res.qty, per100: c.per100, serving: res.serving }]);
     recent.set(r.id, e);
+    noted(e);
     toast(`Aggiunto a ${mealLabel(res.meal)}`);
   }
 
@@ -357,7 +419,7 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
     if (!res || res === 'delete') return;
     // Le stime hanno un id sintetico ("foto:…", "testo:…") diverso per ogni voce.
     const prefix = estimateIdPrefix(e.foodId);
-    await repo.addEntries([{
+    const [added1] = await repo.addEntries([{
       date,
       meal: res.meal,
       foodId: prefix ? `${prefix}:${crypto.randomUUID()}` : e.foodId,
@@ -369,6 +431,7 @@ export async function addView(date: string, meal: Meal, openFoodId?: string): Pr
       serving: res.serving,
       estimate: e.estimate,
     }]);
+    noted(added1);
     toast(`Aggiunto a ${mealLabel(res.meal)}`);
   }
 

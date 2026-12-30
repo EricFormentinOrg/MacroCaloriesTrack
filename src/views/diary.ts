@@ -2,17 +2,19 @@ import { macroMini } from '../components.js';
 import { addDays, dayTitle, isISODate, longDate, plainDate, todayISO } from '../dates.js';
 import { fmt1, fmtG, fmtInt, fmtQty } from '../format.js';
 import { planOn } from '../goals.js';
-import { REFERENCE_KCAL, guidelineGap, guidelines } from '../guidelines.js';
+import { REFERENCE_KCAL } from '../guidelines.js';
 import { MEALS, estimateLabel } from '../model.js';
-import type { Entry, Meal, Nutrients, Targets, Weight } from '../model.js';
+import type { Entry, Meal, NutrientKey, Nutrients, Targets, Weight } from '../model.js';
 import { refresh } from '../nav.js';
 import { recipeServing } from '../recipe.js';
-import { entryNutrients, partialTotal, sum } from '../nutrition.js';
+import { entryNutrients, sum } from '../nutrition.js';
 import type { Plan } from '../nutrition.js';
 import * as repo from '../repo.js';
 import { dailyTotals, dayState, sortedWeights, weekDates, weightAt } from '../stats.js';
-import { ICONS, h, icon, toast } from '../ui.js';
+import { ICONS, confirmDelete, h, icon, toast } from '../ui.js';
 import { backupNotice } from './backupExport.js';
+import { guidelineNote, guidelineRows, openBreakdown } from './nutrientDetail.js';
+import type { Period } from './nutrientDetail.js';
 import { openQtySheet } from './qtySheet.js';
 import { openCopySheet, openWeightSheet } from './sheets.js';
 
@@ -46,14 +48,14 @@ export async function diaryView(date: string): Promise<HTMLElement> {
   return h('div', { class: 'view diary' },
     dateNav(date),
     weekStrip(date, week, dailyTotals(weekEntries), planFor),
-    hero(totals, plan, meals, !!profile),
+    hero(totals, plan, meals, !!profile, entries.length ? (key) => openBreakdown(dayPeriod(date, entries), key) : undefined),
     weightRow(date, sorted),
     notice,
     entries.length ? null : h('p', { class: 'day-hint' }, date > todayISO()
       ? 'Puoi già pianificare questo giorno: tocca Aggiungi su un pasto, oppure copia un giorno passato.'
       : 'Tocca Aggiungi su un pasto per registrare cosa hai mangiato.'),
     ...meals.map((m) => mealSection(date, m)),
-    entries.length ? extra(entries, plan) : null,
+    entries.length ? extra(date, entries, plan) : null,
     entries.length
       ? h('button', { type: 'button', class: 'btn btn-quiet btn-inline copy-day', onClick: () => void openCopySheet({ entries, from: date }) }, icon(ICONS.copy), 'Copia il giorno')
       : null,
@@ -116,7 +118,10 @@ function weekStrip(date: string, week: string[], totals: Map<string, Nutrients>,
   );
 }
 
-function hero(totals: Nutrients, plan: Plan | undefined, meals: MealBlock[], hasProfile: boolean): HTMLElement {
+/** `onDetail`: apre "Da dove arriva"; manca nei giorni senza voci. */
+type OnDetail = ((key: NutrientKey) => void) | undefined;
+
+function hero(totals: Nutrients, plan: Plan | undefined, meals: MealBlock[], hasProfile: boolean, onDetail: OnDetail): HTMLElement {
   const consumed = totals.kcal;
   if (!plan) {
     return h('section', { class: 'hero' },
@@ -124,16 +129,18 @@ function hero(totals: Nutrients, plan: Plan | undefined, meals: MealBlock[], has
       hasProfile
         ? h('p', { class: 'hero-sub' }, 'Registra il peso qui sotto per calcolare l’obiettivo di questo giorno.')
         : h('p', { class: 'hero-sub' }, h('a', { href: '#/profilo' }, 'Imposta il profilo'), ' per avere un obiettivo giornaliero.'),
-      macroRows(totals),
+      macroRows(totals, undefined, onDetail),
     );
   }
   const t = plan.targets;
   const rem = t.kcal - consumed;
   return h('section', { class: 'hero' },
     h('p', { class: 'hero-line' }, rem >= 0 ? 'Restano ' : 'Oltre di ', h('span', { class: 'num' }, fmtInt(Math.abs(rem))), ' kcal'),
-    h('p', { class: 'hero-sub' }, `${fmtInt(consumed)} consumate su ${fmtInt(t.kcal)}`),
+    onDetail
+      ? h('button', { type: 'button', class: 'hero-sub drill', onClick: () => onDetail('kcal') }, `${fmtInt(consumed)} consumate su ${fmtInt(t.kcal)}`)
+      : h('p', { class: 'hero-sub' }, `${fmtInt(consumed)} consumate su ${fmtInt(t.kcal)}`),
     dayBar(meals, t.kcal, consumed),
-    macroRows(totals, t),
+    macroRows(totals, t, onDetail),
   );
 }
 
@@ -176,19 +183,23 @@ const MACROS = [
   { key: 'fat', label: 'Grassi' },
 ] as const;
 
-function macroRows(totals: Nutrients, t?: Targets): HTMLElement {
-  return h('div', { class: 'macros' },
+function macroRows(totals: Nutrients, t: Targets | undefined, onDetail: OnDetail): HTMLElement {
+  return h('div', { class: `macros${onDetail ? ' tappable' : ''}` },
     ...MACROS.map((m) => {
       const v = totals[m.key];
       const goal = t?.[m.key];
       const over = goal !== undefined && goal > 0 && v > goal * 1.05;
-      return h('div', { class: `macro macro-${m.key}${over ? ' over' : ''}` },
+      const cls = `macro macro-${m.key}${over ? ' over' : ''}`;
+      const parts = [
         h('span', { class: 'macro-label' }, m.label),
         h('span', { class: 'macro-val' }, goal !== undefined ? `${fmtG(v)} / ${fmtInt(goal)} g` : `${fmtG(v)} g`),
         goal !== undefined
           ? h('span', { class: 'macro-track' }, h('span', { class: 'macro-fill', style: { width: `${goal > 0 ? Math.min(100, (v / goal) * 100) : 0}%` } }))
           : null,
-      );
+      ];
+      return onDetail
+        ? h('button', { type: 'button', class: `${cls} drill`, onClick: () => onDetail(m.key) }, ...parts)
+        : h('div', { class: cls }, ...parts);
     }),
   );
 }
@@ -247,6 +258,7 @@ async function editEntry(e: Entry): Promise<void> {
   });
   if (!res) return;
   if (res === 'delete') {
+    if (!(await confirmDelete(`“${e.name}”, ${fmtQty(e)}: la voce sparisce dal diario.`))) return;
     await repo.deleteEntry(e);
     refresh();
     toast('Voce eliminata', { label: 'Annulla', run: async () => { await repo.restoreEntry(e); refresh(); } });
@@ -257,29 +269,14 @@ async function editEntry(e: Entry): Promise<void> {
   toast('Voce salvata');
 }
 
-/**
- * Nutrienti facoltativi con la quota del giorno, chiusi in fondo al diario. Se qualche voce non li riporta la somma
- * è un minimo, e si dice quante voci mancano.
- */
-function extra(entries: Entry[], plan: Plan | undefined): HTMLElement {
-  const list = entries.map(entryNutrients);
+/** Nutrienti facoltativi con la quota del giorno, chiusi in fondo al diario. */
+function extra(date: string, entries: Entry[], plan: Plan | undefined): HTMLElement {
   const kcal = plan?.targets.kcal || REFERENCE_KCAL;
-  const rows = guidelines(kcal).map((g) => {
-    const total = partialTotal(list, g.key);
-    return { ...g, ...total, gap: guidelineGap(g, total) };
-  });
-  const text = (r: { value?: number; missing: number }): string =>
-    r.value === undefined ? 'non indicato'
-      : !r.missing ? `${fmtG(r.value)} g`
-        : `almeno ${fmtG(r.value)} g (${r.missing === 1 ? '1 voce' : `${r.missing} voci`} senza dato)`;
   return h('details', { class: 'extra' },
     h('summary', null, 'Altri valori del giorno'),
-    h('dl', null, ...rows.flatMap((r) => [
-      h('dt', null, r.label, h('span', { class: 'extra-ref' }, `${r.kind === 'min' ? 'obiettivo' : 'limite'} ${fmtInt(r.grams)} g`)),
-      h('dd', null, text(r), r.gap ? h('span', { class: `extra-ref${r.gap.over ? ' over' : ''}` }, r.gap.text) : null),
-    ])),
-    rows.some((r) => r.missing) ? h('p', { class: 'muted extra-note' }, 'Fibre, zuccheri, saturi e sale sono facoltativi: dove mancano, il totale vero è uguale o più alto.') : null,
-    h('p', { class: 'muted extra-note' },
-      `Quote per adulti sani. Zuccheri (anche di frutta e latte) fino al 15% e saturi fino al 10% di ${fmtInt(kcal)} kcal, ${plan ? 'l’obiettivo di questo giorno' : 'il riferimento delle etichette, finché non hai un obiettivo'}. Fibre e sale non dipendono dalle calorie. Fonti: LARN, EFSA, OMS.`),
+    guidelineRows(dayPeriod(date, entries), kcal),
+    guidelineNote(kcal, plan ? 'l’obiettivo di questo giorno' : 'il riferimento delle etichette, finché non hai un obiettivo'),
   );
 }
+
+const dayPeriod = (date: string, entries: Entry[]): Period => ({ entries, days: 1, label: dayTitle(date) });

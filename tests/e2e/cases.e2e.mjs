@@ -210,7 +210,7 @@ const cases = {
     const today = await target('2026-12-22');
     assert.ok(today - yesterday > 500, `oggi ${today}`);
     await go(page, '#/andamento', '.trends');
-    assert.match(await text(page, '.trends'), new RegExp(`2 giorni registrati su 30; obiettivo medio ${Math.round((today + yesterday) / 2)} kcal`));
+    assert.match(await text(page, '.trends'), new RegExp(`1 giorno registrato su 30, oggi escluso; obiettivo medio ${yesterday} kcal`));
 
     // Lo storico viaggia nel backup e, cifrato, su Dropbox.
     const d = fakeDropbox();
@@ -273,7 +273,7 @@ const cases = {
     await seed(s.page, { entries: [entry('e1', '2026-12-22', { per100: per({ fiber: 3, salt: 1 }) }), entry('e2', '2026-12-22', { per100: per({ salt: 0.5 }) })] });
     await go(s.page, '#/diario/2026-12-22', '.extra');
     await s.page.click('.extra summary');
-    const t = await text(s.page, '.extra dl');
+    const t = await text(s.page, '.extra .extra-rows');
     assert.match(t, /Fibre ?obiettivo 25 g ?almeno 3 g \(1 voce senza dato\) ?mancano al massimo 22 g/);
     assert.match(t, /Zuccheri ?limite 75 g ?non indicato ?Grassi/);
     assert.match(t, /Sale ?limite 5 g ?1,5 g ?restano 3,5 g/);
@@ -295,10 +295,10 @@ const cases = {
     });
     await go(page, '#/diario/2026-12-22', '.extra');
     assert.equal(await page.locator('.extra').getAttribute('open'), null, 'chiuso finché non lo apri');
-    assert.equal(await page.locator('.extra dl').isVisible(), false);
+    assert.equal(await page.locator('.extra .extra-rows').isVisible(), false);
     assert.ok((await page.locator('.extra summary').boundingBox()).height >= 44, 'bersaglio di almeno 44 px');
     await page.click('.extra summary');
-    const t = await text(page, '.extra dl');
+    const t = await text(page, '.extra .extra-rows');
     assert.match(t, /Fibre ?obiettivo 25 g ?26 g ?obiettivo raggiunto/);
     assert.match(t, /Zuccheri ?limite 60 g ?12 g ?restano 48 g/);
     assert.match(t, /Grassi saturi ?limite 18 g ?1,5 g ?restano 16,5 g/);
@@ -404,6 +404,185 @@ const cases = {
     await page.click('button[type=submit]');
     assert.match(await text(page, '.errors'), /Correggi le quantità segnate: da 0,01 a 10\.000/);
     assert.equal(await page.locator('.ref-qty[aria-invalid="true"]').count(), 1);
+    return s;
+  },
+
+  'medie di Andamento senza la giornata in corso': async () => {
+    const s = await open({ at: '2026-12-30T09:00:00+01:00' });
+    const { page } = s;
+    const day = (id, date, kcal, o = {}) => entry(id, date, { per100: per({ kcal, ...o }) });
+    // Mercoledì mattina: lunedì e martedì completi, oggi solo la colazione.
+    await seed(page, { entries: [day('oggi', '2026-12-30', 350, { salt: 9, fiber: 1 })] });
+    await go(page, '#/andamento', '.trends');
+    assert.match(await text(page, '.trends'), /Le medie partono da domani/);
+    assert.equal(await page.locator('.trends .ch-bar').count(), 1, 'oggi resta nel grafico');
+    assert.equal(await page.locator('.trend-values').count(), 0);
+
+    await seed(page, {
+      foods: [food('sale', 'Prosciutto crudo')],
+      entries: [
+        day('a', '2026-12-28', 2000, { salt: 4, fiber: 30, sugars: 40, satFat: 10 }),
+        day('b', '2026-12-29', 1800, { salt: 2, fiber: 10, sugars: 40, satFat: 10 }),
+        day('c', '2026-12-29', 200, { salt: 6, fiber: 0, sugars: 0 }),
+      ].map((e) => (e.id === 'c' ? { ...e, foodId: 'sale', name: 'Prosciutto crudo' } : e)),
+    });
+    await go(page, '#/andamento', '.trends');
+    const t = await text(page, '.trends');
+    assert.match(t, /2000 kcal al giorno in media 2 giorni registrati su 30, oggi escluso\./);
+    assert.match(await text(page, '.weeks-table tbody tr'), /^28 dic 2\/7 2000 /, 'anche la settimana');
+    const v = await text(page, '.trend-values');
+    assert.match(v, /Fibre ?obiettivo 25 g ?20 g ?mancano 5 g/);
+    assert.match(v, /Zuccheri ?limite 75 g ?40 g ?restano 35 g/);
+    assert.match(v, /Grassi saturi ?limite 22 g ?almeno 10 g \(1 voce senza dato\) ?restano al massimo 12 g/);
+    assert.match(v, /Sale ?limite 5 g ?6 g ?oltre di 1 g/);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/andamento.png`, fullPage: true });
+
+    // Tre mesi: barre per settimana, l'ultima è la media dei soli giorni conclusi (stessa altezza di 2000 kcal).
+    await page.click('.trends .seg-opt:has-text("3 mesi")');
+    await page.waitForSelector('.trends .seg-opt input[value="90"]:checked');
+    assert.match(await text(page, '.trends'), /2 giorni registrati su 90, oggi escluso/);
+    const bar = () => page.locator('.trends .ch-bar').last().getAttribute('height');
+    const h90 = await bar();
+    await page.evaluate(async () => (await import('/js/db.js')).put('entries', { ...(await (await import('/js/db.js')).get('entries', 'oggi')), deleted: true }));
+    await go(page, '#/andamento', '.trends');
+    assert.equal(await bar(), h90);
+
+    // Da dove arriva, nel periodo.
+    await page.click('.trend-values .drill:has-text("Sale")');
+    await page.waitForSelector('dialog[open] .from-item');
+    const d = await text(page, 'dialog[open]');
+    assert.match(d, /Media di 2 giorni registrati su 90, oggi escluso/);
+    assert.match(d, /6 g al giorno in media Pasta 2 volte ?3 g, 50% ?Prosciutto crudo 1 volta ?3 g, 50%/);
+    await page.click('dialog button:has-text("Chiudi")');
+    await page.click('.trends button:has-text("Da dove arrivano")');
+    assert.match(await text(page, 'dialog[open] .from-body'), /^2000 kcal al giorno in media Pasta 2 volte ?1900 kcal, 95%/);
+    return s;
+  },
+
+  'da dove arriva: dal diario': async () => {
+    const s = await open({ at: '2026-12-22T12:00:00+01:00' });
+    const { page } = s;
+    await seed(page, {
+      kv: [profile()],
+      weights: [weight('2026-12-01', 80)],
+      entries: [
+        entry('e1', '2026-12-22', { per100: per({ kcal: 300, protein: 10, salt: 1 }) }),
+        entry('e2', '2026-12-22', { foodId: 'f2', name: 'Prosciutto crudo', qty: 50, per100: per({ kcal: 200, protein: 28, salt: 6 }) }),
+        entry('e3', '2026-12-22', { foodId: 'f3', name: 'Pizza', per100: per({ kcal: 250, protein: 11 }) }),
+        entry('e4', '2026-12-21', { foodId: 'f4', name: 'Ieri', per100: per({ salt: 50 }) }),
+      ],
+    });
+    await go(page, '#/diario/2026-12-22', '.extra');
+    await page.click('.extra summary');
+    await page.click('.extra .drill:has-text("Sale")');
+    await page.waitForSelector('dialog[open] .from-item');
+    assert.match(await text(page, 'dialog[open] .from-body'), /^Almeno 4 g Prosciutto crudo ?3 g, 75% ?Pasta ?1 g, 25% ?Senza questo dato, quindi non contati: Pizza\.$/);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/da-dove.png` });
+    await page.selectOption('dialog select', 'kcal');
+    assert.match(await text(page, 'dialog[open] .from-body'), /^650 kcal Pasta ?300 kcal, 46% ?Pizza ?250 kcal, 38% ?Prosciutto crudo ?100 kcal, 15%$/);
+    await page.click('dialog button:has-text("Chiudi")');
+    assert.notEqual(await page.locator('.extra').getAttribute('open'), null, 'la sezione resta aperta');
+    await page.click('.macro-protein');
+    assert.match(await text(page, 'dialog[open] .from-body'), /^35 g Prosciutto crudo ?14 g, 40%/);
+    await page.click('dialog button:has-text("Chiudi")');
+    await page.click('.hero-sub');
+    assert.match(await text(page, 'dialog[open] .from-body'), /^650 kcal/);
+    await page.click('dialog button:has-text("Chiudi")');
+    for (const b of await page.locator('.drill').all()) assert.ok((await b.boundingBox()).height >= 44, 'bersaglio di almeno 44 px');
+    if (process.env.SHOTS) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: `${process.env.SHOTS}/diario-tocco.png` });
+    }
+    await go(page, '#/diario/2026-12-20', '.diary .hero');
+    assert.equal(await page.locator('.drill').count(), 0, 'giorno vuoto: niente da aprire');
+    return s;
+  },
+
+  'cosa ci sta ancora': async () => {
+    const s = await open({ at: '2026-12-22T19:00:00+01:00' });
+    const { page } = s;
+    const manual = { manual: true, manualTargets: { kcal: 2000, protein: 120, carbs: 200, fat: 70 } };
+    const at = (id, date, meal, foodId, name, qty, kcal, protein) => entry(id, date, { meal, foodId, name, qty, per100: per({ kcal, protein }) });
+    await seed(page, {
+      kv: [profile(manual)],
+      weights: [weight('2026-12-01', 80)],
+      foods: [food('pollo', 'Petto di pollo', { per100: per({ kcal: 110, protein: 23 }) })],
+      entries: [
+        at('p1', '2026-12-21', 'dinner', 'pollo', 'Petto di pollo', 200, 110, 23),
+        at('p2', '2026-12-21', 'dinner', 'pane', 'Pane', 100, 270, 9),
+        at('p3', '2026-12-10', 'lunch', 'lasagne', 'Lasagne', 400, 160, 8),
+        at('p4', '2026-12-10', 'dinner', 'pizza', 'Pizza', 400, 250, 11),
+        at('p5', '2026-12-10', 'breakfast', 'latte', 'Latte', 200, 50, 3),
+        at('t1', '2026-12-22', 'lunch', 'riso', 'Riso', 100, 1300, 70),
+      ],
+    });
+    const FIT = '.res-group.fit';
+    await go(page, '#/aggiungi/2026-12-22/dinner', '.results .res-group:not(.fit)');
+    assert.equal(await page.locator(FIT).getAttribute('open'), null, 'chiuso finché non lo apri');
+    assert.match(await text(page, `${FIT} summary`), /Cosa ci sta ancora ?700 kcal$/);
+    await page.click(`${FIT} summary`);
+    assert.match(await text(page, `${FIT} > p`), /^Restano 700 kcal e 50 g di proteine\.$/);
+    const titles = () => page.locator(`${FIT} .row-title`).allTextContents();
+    assert.deepEqual(await titles(), ['Petto di pollo', 'Pane', 'Lasagne', 'Cena di ieri, 490 kcal, 55 g di proteine'], 'pizza (1000 kcal) no, latte mai a cena');
+    assert.match(await text(page, `${FIT} .row >> nth=0`), /200 g: 220 kcal, 46 g di proteine/);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ci-sta.png` });
+
+    // Aggiunto da qui: resta aperto e si aggiorna.
+    await page.click(`${FIT} .row >> nth=0`);
+    await page.click('dialog button:has-text("Aggiungi")');
+    await page.waitForSelector(`${FIT} summary:has-text("480 kcal")`);
+    assert.deepEqual(await titles(), ['Pane'], 'già nel pasto o troppo');
+    assert.notEqual(await page.locator(FIT).getAttribute('open'), null);
+
+    // Giorno passato e obiettivo già raggiunto: niente sezione.
+    await go(page, '#/aggiungi/2026-12-21/dinner', '.results .res-group:not(.fit)');
+    assert.equal(await page.locator(FIT).isVisible(), false);
+    await seed(page, { entries: [at('t2', '2026-12-22', 'snack', 'torta', 'Torta', 100, 600, 5)] });
+    await go(page, '#/aggiungi/2026-12-22/dinner', '.results .res-group:not(.fit)');
+    assert.equal(await page.locator(FIT).isVisible(), false);
+
+    // A colazione si tiene da parte quello che si mangia di solito dopo.
+    const usual = ['2026-12-18', '2026-12-19', '2026-12-20'].flatMap((d) => [
+      at(`l${d}`, d, 'lunch', 'riso', 'Riso', 100, 800, 40), at(`c${d}`, d, 'dinner', 'carne', 'Carne', 100, 700, 50), at(`b${d}`, d, 'breakfast', 'yogurt', 'Yogurt', 200, 60, 5),
+    ]);
+    await seed(page, { entries: usual });
+    await go(page, '#/aggiungi/2026-12-23/breakfast', '.results .res-group:not(.fit)');
+    await page.click(`${FIT} summary`);
+    assert.match(await text(page, `${FIT} > p`), /^Restano 2000 kcal e 120 g di proteine\. Tolto quello che mangi di solito a pranzo e a cena, qui ci stanno circa \d+ kcal e \d+ g di proteine\.$/);
+    assert.deepEqual(await titles(), ['Yogurt', 'Latte']);
+    return s;
+  },
+
+  'conferma prima di eliminare': async () => {
+    const s = await open({ at: '2026-12-22T12:00:00+01:00', batch: {
+      foods: [food('f1', 'Pasta')],
+      entries: [entry('e1', '2026-12-22')],
+      weights: [weight('2026-12-22', 80)],
+      recipes: [{ ...base('r1'), name: 'Ragù', servings: 2, ingredients: [{ refId: 'f1', name: 'Pasta', unit: 'g', qty: 100, per100: per() }] }],
+      routines: [{ ...base('t1'), name: 'Colazione', items: [{ kind: 'food', refId: 'f1', name: 'Pasta', unit: 'g', qty: 100, per100: per() }] }],
+    } });
+    const { page } = s;
+    const ASK = 'dialog[open]:has(h2:text-is("Sei sicuro di voler eliminare?"))';
+    const deleted = async (store, id) => !!(await all(page, store)).find((r) => r.id === id).deleted;
+    /** Apre la domanda, la prima volta annulla (niente cambia), la seconda conferma. */
+    const check = async (store, id, hash, sel, ask, message) => {
+      for (const yes of [false, true]) {
+        await go(page, hash, sel);
+        await ask();
+        await page.waitForSelector(ASK);
+        assert.match(await text(page, `${ASK} p`), message);
+        if (yes && store === 'entries' && process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/elimina.png` });
+        await page.click(`${ASK} button:has-text("${yes ? 'Elimina' : 'Annulla'}")`);
+        await page.waitForSelector('dialog', { state: 'detached' });
+        if (yes) await until(`${store} eliminato`, () => deleted(store, id));
+        else assert.equal(await deleted(store, id), false, `${store}: annullato`);
+      }
+    };
+    await check('entries', 'e1', '#/', '.meal .row', async () => { await page.click('.meal .row'); await page.click('dialog button:has-text("Elimina")'); }, /^“Pasta”, 100 g: la voce sparisce dal diario\.$/);
+    await check('weights', '2026-12-22', '#/', '.diary .hero', async () => { await page.evaluate(async () => { void (await import('/js/views/sheets.js')).openWeightSheet('2026-12-22'); }); await page.click('dialog button:has-text("Elimina")'); }, /^Pesata di oggi, 80 kg\.$/);
+    await check('routines', 't1', '#/routine/t1', '.routine-edit', () => page.click('.routine-edit button:has-text("Elimina")'), /^Routine “Colazione”/);
+    await check('recipes', 'r1', '#/ricetta/r1', '.recipe-edit', () => page.click('.recipe-edit button:has-text("Elimina")'), /^Ricetta “Ragù”/);
+    await check('foods', 'f1', '#/alimento/f1', '.view form', () => page.click('.view button:has-text("Elimina")'), /^“Pasta” sparisce dalla ricerca/);
     return s;
   },
 

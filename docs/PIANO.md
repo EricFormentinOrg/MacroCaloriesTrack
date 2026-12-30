@@ -1,6 +1,6 @@
 # MacroCaloriesTrack: piano di implementazione
 
-Ultimo aggiornamento: 29 dicembre 2026.
+Ultimo aggiornamento: 30 dicembre 2026.
 
 ## Obiettivo
 
@@ -171,6 +171,14 @@ Diario alimentare personale sul modello di FatSecret: registrazione per pasto (c
   - Fonti: fibre EFSA 2010 e LARN IV revisione (25 g anche sotto le 2000 kcal); zuccheri e saturi LARN 2024; sale OMS (2 g di sodio) e LARN 2024; 2000 kcal Reg. UE 1169/2011, allegato XIII. Verificate il 29/12/2026 sui risultati di ricerca, non aprendo i documenti originali: i siti non erano raggiungibili dall'ambiente di sviluppo. Il valore delle fibre nella V revisione dei LARN (2024) non è stato trovato.
   - Le percentuali sulle etichette UE usano altri riferimenti (su 2000 kcal: zuccheri 90 g, saturi 20 g, sale 6 g), quindi non coincidono con queste quote.
   - Limiti: sopra i 65 anni i LARN 2024 indicano meno sodio (1,6 g, circa 4 g di sale), non gestito; per i minori le quote non valgono. Se una voce non riporta il dato, il testo dice "al massimo" o "almeno".
+- [x] Medie di Andamento senza la giornata in corso (30/12/2026, difetto sfuggito all'analisi del 22/12): con la sola colazione registrata oggi abbassava le medie (due giorni da 2000 kcal e 350 oggi davano 1450). Il periodo sono i 14, 30 o 90 giorni conclusi prima di oggi; oggi resta nel grafico per giorno. Vale per media, macro, settimane e barre settimanali. Restano falsati i giorni passati registrati a metà: servirebbe un segno "giorno incompleto" (modello dati, non approvato).
+- [x] Medie di fibre, zuccheri, saturi e sale in Andamento (30/12/2026), con le stesse quote del diario calcolate sull'obiettivo medio del periodo.
+- [x] "Da dove arriva" (30/12/2026): toccando calorie, macro o altri valori (diario e Andamento) si apre l'elenco degli alimenti in ordine di contributo, con la percentuale. Gli alimenti senza quel dato sono nominati a parte: la percentuale è sul totale noto. Raggruppamento per alimento o ricetta, e per nome le stime AI (`src/contributors.ts`, puro, testato; foglio in `src/views/nutrientDetail.ts`).
+- [x] "Cosa ci sta ancora" in Aggiungi (30/12/2026), chiuso finché non lo apri; solo oggi e giorni futuri, e solo con un obiettivo (`src/whatFits.ts`, puro, testato).
+  - Candidati: alimenti, ricette e pasti interi mangiati a quel pasto negli ultimi 60 giorni, nell'ultima quantità; pranzo e cena valgono l'uno per l'altra. Esclusi quelli già nel pasto e sotto le 30 kcal.
+  - Spazio: ciò che resta del giorno meno la media dei pasti principali successivi (con almeno 3 giorni di storico). Senza, a colazione "ci starebbe" tutta la giornata.
+  - Ordine: più proteine mancanti in rapporto alle calorie usate; a proteine raggiunte, ciò che si mangia più spesso. 60 giorni, 3 giorni e 30 kcal sono scelte di progetto, da rivedere con l'uso.
+- [x] Stessa conferma per ogni eliminazione (30/12/2026): "Sei sicuro di voler eliminare?" anche per voci del diario e pesate, che prima si eliminavano subito. "Annulla" nel messaggio dopo l'eliminazione resta dov'era.
 - [ ] Lettura del codice a barre con Open Food Facts: per i confezionati è più affidabile dell'OCR.
 
 ## Limiti da accettare

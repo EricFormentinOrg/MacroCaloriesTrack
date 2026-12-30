@@ -8,7 +8,7 @@ import { LIMITS, makeLookup, per100Of, recipeAsFood, recipeServing, recipeWeight
 import type { Lookup } from '../recipe.js';
 import * as repo from '../repo.js';
 import { matchesText, tokens } from '../search.js';
-import { confirmSheet, decimalInput, field, h, toast } from '../ui.js';
+import { confirmDelete, decimalInput, field, h, toast } from '../ui.js';
 import { libraryNav } from './foods.js';
 import { pickRef, refRows, summaryLine, totalOf } from './refs.js';
 
@@ -187,8 +187,7 @@ export async function recipeEditView(id: string): Promise<HTMLElement> {
 
   async function remove(): Promise<void> {
     if (!existing) return;
-    const ok = await confirmSheet({ title: 'Eliminare la ricetta?', message: 'Le voci del diario già registrate restano. Le routine che la contengono useranno gli ultimi valori salvati.', confirm: 'Elimina', danger: true });
-    if (!ok) return;
+    if (!(await confirmDelete(`Ricetta “${existing.name}”. Le voci del diario già registrate restano. Le routine che la contengono useranno gli ultimi valori salvati.`))) return;
     const old = await repo.deleteRecipe(existing.id);
     location.hash = '#/ricette';
     toast('Ricetta eliminata', old ? { label: 'Annulla', run: async () => { await repo.restoreRecipe(old); refresh(); } } : undefined);

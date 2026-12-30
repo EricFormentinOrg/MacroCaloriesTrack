@@ -189,6 +189,7 @@ try {
   const snackRows = () => page.locator('.meal:has(h2:text("Spuntino")) .row').count();
   await page.click('.meal:has(h2:text("Spuntino")) .row');
   await page.click('dialog button:has-text("Elimina")');
+  await page.click('dialog:has-text("Sei sicuro di voler eliminare?") button:has-text("Elimina")');
   await page.waitForFunction(() => document.querySelectorAll('.meal .row').length === 5);
   assert.equal(await snackRows(), 0);
   await page.click('.toast-action');

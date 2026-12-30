@@ -150,6 +150,10 @@ export function decimalInput(props: Props = {}): HTMLInputElement {
   return h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'done', ...props });
 }
 
+/** Stessa domanda per ogni eliminazione; `message` dice cosa sparisce e cosa resta. */
+export const confirmDelete = (message: string): Promise<boolean> =>
+  confirmSheet({ title: 'Sei sicuro di voler eliminare?', message, confirm: 'Elimina', danger: true });
+
 export function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
   const id = control.id || nextId('f');
   control.id = id;

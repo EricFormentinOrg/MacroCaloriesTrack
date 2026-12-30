@@ -8,7 +8,7 @@ import { refresh } from '../nav.js';
 import { LIMITS, refreshRef, resolve, routineFromEntries } from '../recipe.js';
 import type { Lookup } from '../recipe.js';
 import * as repo from '../repo.js';
-import { confirmSheet, field, h, openSheet, toast } from '../ui.js';
+import { confirmDelete, field, h, openSheet, toast } from '../ui.js';
 import { libraryNav } from './foods.js';
 import { appLookup } from './recipes.js';
 import { pickRef, refRows, summaryLine, totalOf } from './refs.js';
@@ -86,8 +86,7 @@ export async function routineEditView(id: string): Promise<HTMLElement> {
 
   async function remove(): Promise<void> {
     if (!existing) return;
-    const ok = await confirmSheet({ title: 'Eliminare la routine?', message: 'Le voci del diario già registrate restano.', confirm: 'Elimina', danger: true });
-    if (!ok) return;
+    if (!(await confirmDelete(`Routine “${existing.name}”. Le voci del diario già registrate restano.`))) return;
     const old = await repo.deleteRoutine(existing.id);
     location.hash = '#/routine';
     toast('Routine eliminata', old ? { label: 'Annulla', run: async () => { await repo.restoreRoutine(old); refresh(); } } : undefined);

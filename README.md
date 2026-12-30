@@ -50,7 +50,11 @@ npm run build && npm run e2e
 
 Si calcola in **Profilo** da peso, età, altezza, attività e obiettivo, oppure si imposta a mano. Se lo cambi vale da oggi: i giorni passati, nel diario e in Andamento, restano confrontati con l'obiettivo e il peso di allora.
 
-In fondo al diario, **Altri valori del giorno** si apre con un tocco e mostra fibre, zuccheri, grassi saturi e sale con la quota giornaliera: quanto manca, quanto resta o di quanto sei oltre. Sono riferimenti per adulti sani (LARN, EFSA, OMS), non indicazioni mediche.
+In fondo al diario, **Altri valori del giorno** si apre con un tocco e mostra fibre, zuccheri, grassi saturi e sale con la quota giornaliera: quanto manca, quanto resta o di quanto sei oltre. Sono riferimenti per adulti sani (LARN, EFSA, OMS), non indicazioni mediche. Le medie dello stesso periodo sono in **Andamento**, che conta solo i giorni conclusi: oggi è escluso.
+
+Tocca calorie, macro o uno di questi valori per vedere **da dove arriva**: gli alimenti in ordine di contributo.
+
+In **Aggiungi**, **Cosa ci sta ancora** propone ciò che mangi di solito a quel pasto e rientra nelle calorie che restano, partendo da quello che copre meglio le proteine mancanti. Tiene da parte lo spazio per i pasti principali ancora da fare.
 
 ## Backup
 

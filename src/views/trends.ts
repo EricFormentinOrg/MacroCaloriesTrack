@@ -2,12 +2,15 @@
 import { addDays, parseISODate, todayISO } from '../dates.js';
 import { fmt1, fmtInt } from '../format.js';
 import { planOn } from '../goals.js';
+import { REFERENCE_KCAL } from '../guidelines.js';
 import type { Nutrients, Profile, Weight } from '../model.js';
 import { refresh } from '../nav.js';
 import * as repo from '../repo.js';
 import { dailyTotals, niceScale, rangeDates, sortedWeights, targetGapText, weeklySummary, weightAt, weightTrend } from '../stats.js';
 import type { Point } from '../stats.js';
 import { h, segmented, svg } from '../ui.js';
+import { guidelineNote, guidelineRows, openBreakdown } from './nutrientDetail.js';
+import type { Period } from './nutrientDetail.js';
 import { openWeightSheet } from './sheets.js';
 
 type Range = '14' | '30' | '90';
@@ -25,11 +28,22 @@ const PAD = { l: 38, r: 8, t: 10, b: 22 };
 
 export async function trendsView(): Promise<HTMLElement> {
   const today = todayISO();
-  const from = addDays(today, -(Number(range) - 1));
+  // Il periodo sono i giorni conclusi prima di oggi. Oggi sta nei grafici ma non nelle medie: con la sola
+  // colazione registrata le abbasserebbe.
+  const from = addDays(today, -Number(range));
   const [weights, entries, profile, goals] = await Promise.all([repo.listWeights(), repo.entriesBetween(from, today), repo.getProfile(), repo.listPastGoals()]);
   const sorted = sortedWeights(weights);
   const totals = dailyTotals(entries);
   const days = rangeDates(from, today);
+  const complete = new Map(totals);
+  complete.delete(today);
+  const logged = days.filter((d) => (complete.get(d)?.kcal ?? 0) > 0);
+  const inAverage = new Set(logged);
+  const period: Period = {
+    entries: entries.filter((e) => !e.deleted && inAverage.has(e.date)),
+    days: logged.length,
+    label: `Media di ${logged.length === 1 ? '1 giorno registrato' : `${logged.length} giorni registrati`} su ${range}, oggi escluso`,
+  };
   /** Obiettivo di ciascun giorno, con il peso e le impostazioni di allora. */
   const targetOf = (d: string): number | undefined => planOn(profile, goals, sorted, d)?.targets.kcal;
 
@@ -40,8 +54,9 @@ export async function trendsView(): Promise<HTMLElement> {
       refresh();
     }, true),
     weightSection(sorted, from, today, profile),
-    caloriesSection(days, totals, targetOf),
-    weeksSection(from, today, totals, sorted),
+    caloriesSection(days, totals, complete, logged, period, targetOf),
+    logged.length ? valuesSection(period, meanTarget(logged, targetOf)) : null,
+    weeksSection(from, today, complete, sorted),
   );
 }
 
@@ -153,44 +168,68 @@ function recentWeights(sorted: Weight[]): HTMLElement {
 
 // ---- Calorie
 
-function caloriesSection(dayList: string[], totals: Map<string, Nutrients>, targetOf: TargetOf): HTMLElement {
-  const logged = dayList.filter((d) => (totals.get(d)?.kcal ?? 0) > 0);
+/** Media degli obiettivi dei giorni registrati: se l'obiettivo è cambiato, quello attuale direbbe un'altra cosa. */
+function meanTarget(logged: string[], targetOf: TargetOf): number | undefined {
+  const targets = logged.map(targetOf).filter((t): t is number => t !== undefined);
+  return targets.length ? targets.reduce((a, t) => a + t, 0) / targets.length : undefined;
+}
+
+/** `totals`: tutti i giorni, per il grafico. `complete`: senza oggi, per le medie dei giorni `logged`. */
+function caloriesSection(dayList: string[], totals: Map<string, Nutrients>, complete: Map<string, Nutrients>, logged: string[], period: Period, targetOf: TargetOf): HTMLElement {
   if (!logged.length) {
+    const started = [...totals.values()].some((n) => n.kcal > 0);
     return h('section', { class: 'section trend-block' },
       h('h2', null, 'Calorie'),
-      h('p', null, 'Nessun giorno registrato nel periodo.'),
+      h('p', null, started ? 'Le medie partono da domani: contano solo i giorni conclusi.' : 'Nessun giorno registrato nel periodo.'),
+      started ? kcalChart(dayList, totals, complete, targetOf) : null,
     );
   }
-  const avg = (k: keyof Nutrients) => logged.reduce((a, d) => a + (totals.get(d)?.[k] ?? 0), 0) / logged.length;
+  const avg = (k: keyof Nutrients) => logged.reduce((a, d) => a + (complete.get(d)?.[k] ?? 0), 0) / logged.length;
   const avgKcal = avg('kcal');
-  // Media degli obiettivi dei giorni registrati: se l'obiettivo è cambiato, quello attuale direbbe un'altra cosa.
-  const targets = logged.map(targetOf).filter((t): t is number => t !== undefined);
-  const target = targets.length ? targets.reduce((a, t) => a + t, 0) / targets.length : undefined;
+  const target = meanTarget(logged, targetOf);
   return h('section', { class: 'section trend-block' },
     h('h2', null, 'Calorie'),
     h('p', { class: 'trend-big' }, h('span', { class: 'num' }, fmtInt(avgKcal)), ' kcal', h('span', { class: 'trend-when' }, ' al giorno in media')),
-    h('p', { class: 'trend-sub' }, `${logged.length === 1 ? '1 giorno registrato' : `${logged.length} giorni registrati`} su ${dayList.length}${target ? `; obiettivo medio ${fmtInt(target)} kcal (${signed(avgKcal - target, 0)})` : ''}.`),
+    h('p', { class: 'trend-sub' }, `${logged.length === 1 ? '1 giorno registrato' : `${logged.length} giorni registrati`} su ${dayList.length - 1}, oggi escluso${target ? `; obiettivo medio ${fmtInt(target)} kcal (${signed(avgKcal - target, 0)})` : ''}.`),
     h('p', { class: 'trend-macros' },
       h('span', { class: 'mini-p' }, h('b', null, 'P'), ` ${fmtInt(avg('protein'))} g`),
       h('span', { class: 'mini-c' }, h('b', null, 'C'), ` ${fmtInt(avg('carbs'))} g`),
       h('span', { class: 'mini-f' }, h('b', null, 'G'), ` ${fmtInt(avg('fat'))} g`),
       h('span', { class: 'muted' }, ' medi al giorno'),
     ),
-    kcalChart(dayList, totals, targetOf),
+    kcalChart(dayList, totals, complete, targetOf),
+    h('button', { type: 'button', class: 'btn btn-secondary', onClick: () => openBreakdown(period, 'kcal') }, 'Da dove arrivano'),
   );
 }
 
-/** Barre per giorno (fino a un mese) o per settimana (tre mesi), con l'obiettivo di ciascun giorno. */
-function kcalChart(dayList: string[], totals: Map<string, Nutrients>, targetOf: TargetOf): SVGSVGElement {
+// ---- Fibre, zuccheri, saturi e sale
+
+/** Medie con la quota: riguarda le abitudini, quindi dice più la media di un singolo giorno. */
+function valuesSection(period: Period, target: number | undefined): HTMLElement {
+  const kcal = target || REFERENCE_KCAL;
+  return h('section', { class: 'section trend-block trend-values' },
+    h('h2', null, 'Altri valori'),
+    h('p', { class: 'trend-sub' }, 'Medie al giorno. Tocca un valore per vedere da dove arriva.'),
+    guidelineRows(period, kcal),
+    guidelineNote(kcal, target ? 'l’obiettivo medio del periodo' : 'il riferimento delle etichette, finché non hai un obiettivo'),
+  );
+}
+
+/**
+ * Barre per giorno (fino a un mese) o per settimana (tre mesi), con l'obiettivo di ciascun giorno.
+ * Oggi ha la sua barra tra i giorni, ma non entra nella media della settimana.
+ */
+function kcalChart(dayList: string[], totals: Map<string, Nutrients>, complete: Map<string, Nutrients>, targetOf: TargetOf): SVGSVGElement {
   const from = dayList[0];
   const to = dayList[dayList.length - 1];
   const weekly = dayList.length > 31;
   const groups: Array<{ start: string; dates: string[] }> = [];
   if (weekly) for (let i = 0; i < dayList.length; i += 7) groups.push({ start: dayList[i], dates: dayList.slice(i, i + 7) });
   else for (const d of dayList) groups.push({ start: d, dates: [d] });
+  const source = weekly ? complete : totals;
   const bars = groups.map((g) => {
-    const logged = g.dates.filter((d) => (totals.get(d)?.kcal ?? 0) > 0);
-    const kcal = logged.length ? logged.reduce((a, d) => a + (totals.get(d)?.kcal ?? 0), 0) / logged.length : 0;
+    const logged = g.dates.filter((d) => (source.get(d)?.kcal ?? 0) > 0);
+    const kcal = logged.length ? logged.reduce((a, d) => a + (source.get(d)?.kcal ?? 0), 0) / logged.length : 0;
     const targets = g.dates.map(targetOf).filter((t): t is number => t !== undefined);
     const target = targets.length ? targets.reduce((a, t) => a + t, 0) / targets.length : undefined;
     return { start: g.start, kcal, target };
@@ -251,6 +290,6 @@ function weeksSection(from: string, to: string, totals: Map<string, Nutrients>, 
         ))),
       ),
     ),
-    h('p', { class: 'muted' }, 'Medie sui soli giorni registrati; macronutrienti in grammi; variazione del peso sulla media mobile.'),
+    h('p', { class: 'muted' }, 'Medie sui soli giorni registrati, oggi escluso; macronutrienti in grammi; variazione del peso sulla media mobile.'),
   );
 }

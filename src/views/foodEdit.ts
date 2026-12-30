@@ -4,7 +4,7 @@ import type { Food, Meal, NutrientKey, Nutrients, Serving, Unit } from '../model
 import { parseLabel } from '../label.js';
 import { checkFood } from '../nutrition.js';
 import * as repo from '../repo.js';
-import { confirmSheet, decimalInput, field, h, nextId, openSheet, segmented, toast } from '../ui.js';
+import { confirmDelete, decimalInput, field, h, nextId, openSheet, segmented, toast } from '../ui.js';
 
 /**
  * Bozza per un nuovo alimento: il nome digitato nella ricerca ("Crea un alimento")
@@ -257,13 +257,7 @@ export async function foodEditView(id: string, ctx?: { date: string; meal: Meal 
 
   async function remove(): Promise<void> {
     if (!food) return;
-    const ok = await confirmSheet({
-      title: 'Eliminare questo alimento?',
-      message: 'Sparisce dalla ricerca. Le voci già registrate nel diario restano invariate.',
-      confirm: 'Elimina',
-      danger: true,
-    });
-    if (!ok) return;
+    if (!(await confirmDelete(`“${food.name}” sparisce dalla ricerca. Le voci già registrate nel diario restano invariate.`))) return;
     await repo.deleteFood(food.id);
     toast('Alimento eliminato');
     location.hash = '#/alimenti';

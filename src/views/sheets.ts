@@ -5,7 +5,7 @@ import { MEALS, mealLabel } from '../model.js';
 import type { Entry, Meal } from '../model.js';
 import { refresh } from '../nav.js';
 import * as repo from '../repo.js';
-import { decimalInput, field, h, openSheet, segmented, toast } from '../ui.js';
+import { confirmDelete, decimalInput, field, h, openSheet, segmented, toast } from '../ui.js';
 import { saveMealAsRoutine } from './routines.js';
 
 const whenLabel = (date: string): string => {
@@ -48,6 +48,7 @@ export async function openWeightSheet(date: string): Promise<boolean> {
   });
   if (!res) return false;
   if (res === 'delete') {
+    if (!(await confirmDelete(`Pesata di ${whenLabel(date)}${current ? `, ${fmt1(current.kg)} kg` : ''}.`))) return false;
     await repo.deleteWeight(date);
     toast('Pesata eliminata', current ? { label: 'Annulla', run: async () => { await repo.setWeight(date, current.kg); refresh(); } } : undefined);
   } else {
